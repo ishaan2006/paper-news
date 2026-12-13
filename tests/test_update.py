@@ -330,11 +330,11 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(unavailable["views"]["hot"]["status"], "unavailable")
         self.assertEqual(unavailable["views"]["24h"]["status"], "ok")
 
-    def test_quiet_feeds_block_release_cold_start_but_local_flag_builds(self):
+    def test_quiet_feeds_block_cold_start_unless_allowed(self):
         from scripts.update import build, validate
         with self.assertRaisesRegex(ValueError, "nonempty New edition"):
             build(now=NOW, previous=None, get=_quiet_feeds_get)
-        doc = build(now=NOW, previous=None, get=_quiet_feeds_get, local=True)
+        doc = build(now=NOW, previous=None, get=_quiet_feeds_get, allow_quiet_start=True)
         validate(doc)
         self.assertEqual(doc["views"]["hot"]["status"], "partial")
         self.assertEqual(doc["views"]["new"]["rows"], [])

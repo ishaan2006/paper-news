@@ -65,11 +65,11 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
 
 ## Local live two-cycle build
 
-2026-12-13T06:56:13Z `--out site/data.json --local` exit 0, then 06:56:30Z `--out site/data.json --prev site/data.json` exit 0, `--check` valid both times. Hot `ok` 24 rows, 24h `ok` 100 rows, as of 06:50:42Z, missing 0, 100 papers. New is quiet on both feeds with null date until the next announcement. `--local` only relaxes the first-boot nonempty-New rule; the release workflow never passes it. Logs: `.work/live/local1.stderr`, `.work/live/cycle2.stderr`. Headless Chrome render: `.work/live/hot-live.png`.
+2026-12-13T06:56:13Z `--out site/data.json --local` (since renamed `--allow-quiet-start`) exit 0, then 06:56:30Z `--out site/data.json --prev site/data.json` exit 0, `--check` valid both times. Hot `ok` 24 rows, 24h `ok` 100 rows, as of 06:50:42Z, missing 0, 100 papers. New is quiet on both feeds with null date until the next announcement. `--local` only relaxes the first-boot nonempty-New rule; the release workflow never passes it. Logs: `.work/live/local1.stderr`, `.work/live/cycle2.stderr`. Headless Chrome render: `.work/live/hot-live.png`.
 
 ## Outstanding
 
-1. **Release-mode cold build** (no `--local`). After the next arXiv announcement (Sunday 20:00 New York, 01:00 UTC Monday 14 Dec), run:
+1. **Release-mode cold build** (no `--allow-quiet-start`). After the next arXiv announcement (Sunday 20:00 New York, 01:00 UTC Monday 14 Dec), run:
    ```sh
    python3 -m scripts.update --out site/data.json
    python3 -m scripts.update --out site/data.json --prev site/data.json

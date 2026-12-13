@@ -227,7 +227,7 @@ def _log_build_summary(stats):
         stats.get("written", False), stats.get("elapsed", 0.0))
 
 
-def build(*, now, previous, get, hot_hours=6, local=False):
+def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False):
     """Build the public document and always report the run's source evidence."""
     global _LAST_BUILD_SUMMARY
     started = time.monotonic()
@@ -247,7 +247,7 @@ def build(*, now, previous, get, hot_hours=6, local=False):
         return get(url)
 
     try:
-        doc = _build(now=now, previous=previous, get=tracked_get, hot_hours=hot_hours, stats=stats, local=local)
+        doc = _build(now=now, previous=previous, get=tracked_get, hot_hours=hot_hours, stats=stats, allow_quiet_start=allow_quiet_start)
         payload = (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
         stats["output_bytes"] = len(payload)
         stats["gzip_bytes"] = len(gzip.compress(payload, mtime=0))
@@ -271,7 +271,7 @@ def build(*, now, previous, get, hot_hours=6, local=False):
             _log_build_summary(stats)
 
 
-def _build(*, now, previous, get, hot_hours, stats, local=False):
+def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
     """Build the public document, isolating independent provider failures."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -436,8 +436,8 @@ def _build(*, now, previous, get, hot_hours, stats, local=False):
         if any(doc["views"][name]["status"] not in ("ok", "partial")
                or doc["views"][name]["as_of"] is None for name in ("hot", "24h")):
             raise ValueError("cold start requires both ranked comparisons with real endpoints")
-        # local preview may boot on a quiet weekend; New fills on the next announcement
-        if not local and not any(feed["status"] in ("ok", "quiet") and feed["items"]
+        # a first build may land on a quiet weekend; New fills on the next announcement
+        if not allow_quiet_start and not any(feed["status"] in ("ok", "quiet") and feed["items"]
                    for feed in feeds_out.values()):
             raise ValueError("cold start requires at least one nonempty New edition")
     # Drop rows whose metadata is unavailable; this also protects the exact union invariant.
@@ -514,10 +514,10 @@ def main(argv=None):
     modes.add_argument("--check", metavar="FILE")
     modes.add_argument("--out", metavar="FILE")
     parser.add_argument("--prev")
-    parser.add_argument("--local", action="store_true", help="local only: allow first build with quiet arXiv feeds")
+    parser.add_argument("--allow-quiet-start", action="store_true", help="allow a first build while both arXiv feeds are quiet")
     args = parser.parse_args(argv)
-    if (args.prev or args.local) and not args.out:
-        parser.error("--prev and --local are valid only with --out")
+    if (args.prev or args.allow_quiet_start) and not args.out:
+        parser.error("--prev and --allow-quiet-start are valid only with --out")
     logging.basicConfig(level=logging.INFO, stream=__import__("sys").stderr,
                         format="%(levelname)s %(message)s")
     now = dt.datetime.now(UTC).replace(microsecond=0)
@@ -537,7 +537,7 @@ def main(argv=None):
             return 0
         previous = _read_previous(args.prev, sources.get, now)
         _DEFER_BUILD_SUMMARY = True
-        doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS, local=args.local)
+        doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS, allow_quiet_start=args.allow_quiet_start)
         _atomic_write(args.out, doc)
         if _LAST_BUILD_SUMMARY is not None:
             _LAST_BUILD_SUMMARY["written"] = True

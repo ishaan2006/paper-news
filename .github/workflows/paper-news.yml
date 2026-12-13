@@ -54,7 +54,8 @@ jobs:
           if [[ "$PUBLISH" == "true" ]]; then
             args+=(--prev "${PUBLIC_URL}data.json")
           fi
-          python3 -m scripts.update --out site/data.json "${args[@]}"
+          # first deploy may fall on a quiet arXiv weekend; later runs read the previous public data
+          python3 -m scripts.update --out site/data.json --allow-quiet-start "${args[@]}"
           python3 -m scripts.update --check site/data.json
       - uses: actions/configure-pages@v5
         if: vars.PAPER_NEWS_PUBLISH == 'true'

@@ -25,7 +25,7 @@ Run from the project root.
 python3 -m unittest discover -s tests -v                          # offline test suite
 python3 -m scripts.update --probe                                 # live source probe, never publishes
 python3 -m scripts.update --out site/data.json                    # cold build
-python3 -m scripts.update --out site/data.json --local            # local cold build; allows quiet arXiv feeds (weekends)
+python3 -m scripts.update --out site/data.json --allow-quiet-start  # first build while arXiv is quiet (weekends)
 python3 -m scripts.update --out site/data.json --prev site/data.json   # incremental build
 python3 -m scripts.update --check site/data.json                  # offline validation of an artifact
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site     # serve locally
