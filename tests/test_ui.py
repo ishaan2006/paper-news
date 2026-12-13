@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
+import xml.etree.ElementTree as ET
 from scripts import ranking
 from scripts.validation import validate_public
 
@@ -15,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX_HTML = ROOT / "site" / "index.html"
+LOGO_SVG = ROOT / "site" / "logo.svg"
 EXPECTED_JSON = ROOT / "tests" / "expected.json"
 
 
@@ -312,6 +315,28 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_logo_svg_and_header_mark(self):
+        self.assertTrue(LOGO_SVG.is_file(), "Expected site/logo.svg to exist")
+        logo_svg = LOGO_SVG.read_text(encoding="utf-8")
+        self.assertIn("<svg", logo_svg)
+        self.assertIn('viewBox="0 0 128 128"', logo_svg)
+        root = ET.fromstring(logo_svg)
+        self.assertTrue(root.tag.endswith("svg"))
+        self.assertEqual(root.attrib.get("viewBox"), "0 0 128 128")
+        self.assertNotIn("<script", logo_svg.lower())
+        self.assertNotIn("javascript:", logo_svg.lower())
+        urls = re.findall(r"https?://[^\s\"'<>)]+", logo_svg, re.IGNORECASE)
+        self.assertEqual(urls, ["http://www.w3.org/2000/svg"])
+
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        brand_match = re.search(r'<a\b[^>]*\bid=["\']brand["\'][^>]*>([\s\S]*?)</a>', html, re.IGNORECASE)
+        self.assertIsNotNone(brand_match, "Expected #brand link in site/index.html")
+        brand_inner = brand_match.group(1)
+        self.assertIn('<svg class="mark"', brand_inner)
+        for def_id in ("pn-sheet", "pn-bg", "pn-accent"):
+            self.assertIn(f'id="{def_id}"', brand_inner)
+            self.assertIn(f"url(#{def_id})", brand_inner)
+
     def test_inline_svg_favicon_and_immediate_saved_nav_update(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
         head_match = re.search(r"<head>([\s\S]*?)</head>", html, re.IGNORECASE)
@@ -323,8 +348,16 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
             re.IGNORECASE,
         )
         self.assertIsNotNone(icon_match, "Expected inline data:image/svg+xml favicon link in <head>")
-        self.assertIn("%23ff6600", icon_match.group(1).lower())
-        self.assertIn(">P<", icon_match.group(1).replace("%3E", ">").replace("%3C", "<").replace("%3e", ">").replace("%3c", "<"))
+        icon_uri = icon_match.group(1)
+        self.assertIn("%23ff6600", icon_uri.lower())
+        icon_svg = urllib.parse.unquote(icon_uri.split(",", 1)[1])
+        icon_root = ET.fromstring(icon_svg)
+        self.assertTrue(icon_root.tag.endswith("svg"))
+        self.assertEqual(icon_root.attrib.get("viewBox"), "0 0 32 32")
+        self.assertIn("<polyline", icon_svg)
+        self.assertIn("<circle", icon_svg)
+        self.assertIn("fill='#ff6600'", icon_svg.replace('"', "'"))
+        self.assertNotIn("<script", icon_svg.lower())
 
         node = shutil.which("node")
         if not node:
