@@ -79,6 +79,75 @@ class Sources(unittest.TestCase):
 
 
 class OptionalSourceTests(unittest.TestCase):
+    def test_attention_sources_domain_queries_dedup_and_server_hint(self):
+        now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        hit = {"objectID": "123", "url": "https://www.biorxiv.org/content/10.1101/2026.01.01.123456v1.full",
+               "points": 4, "num_comments": 2, "created_at_i": int(now.timestamp())}
+        urls = []
+        def get(url):
+            urls.append(url)
+            return 200, {}, json.dumps({"hits": [hit] if any("query=" + d in url for d in ("biorxiv.org", "doi.org")) else []}).encode()
+        rows = sources.fetch_hn(get, now)
+        self.assertEqual(len(urls), len(sources._ATTENTION_DOMAINS))
+        self.assertEqual(rows["doi:10.1101/2026.01.01.123456"][0]["server"], "biorxiv")
+        self.assertEqual(len(rows["doi:10.1101/2026.01.01.123456"]), 1)
+
+    def test_attention_source_outages_and_all_failed(self):
+        now = datetime.now(timezone.utc)
+        calls = 0
+        def get(url):
+            nonlocal calls
+            calls += 1
+            if "query=arxiv.org" in url: return 200, {}, b'{"hits":[]}'
+            return 503, {}, b""
+        self.assertEqual(sources.fetch_hn(get, now), {})
+        self.assertEqual(calls, len(sources._ATTENTION_DOMAINS))
+        with self.assertRaises(OSError): sources.fetch_hn(lambda _url: (503, {}, b""), now)
+
+    def test_bsky_uses_record_creation_time_and_deduplicates_searches(self):
+        now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        post = {"uri": "at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.post/3aaaaaaaaaab2",
+                "indexedAt": "2026-12-13T00:00:00Z", "record": {"createdAt": "2026-12-12T23:00:00Z",
+                "facets": [{"features": [{"uri": "https://medrxiv.org/content/10.1101/2026.01.01.123456v1"}]}]},
+                "likeCount": 1, "repostCount": 2, "quoteCount": 3}
+        def get(url):
+            if "q=domain%3Abiorxiv.org" in url and "sort=top" in url: return 503, {}, b""
+            return 200, {}, json.dumps({"posts": [post]}).encode()
+        rows = sources.fetch_bsky(get, now)
+        found = rows["doi:10.1101/2026.01.01.123456"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["created"], int(datetime(2026, 12, 12, 23, tzinfo=timezone.utc).timestamp()))
+        self.assertEqual(found[0]["server"], "medrxiv")
+
+    def test_crossref_verifies_article_and_explicit_relation_only(self):
+        now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        record = {"DOI": "10.1234/JOURNAL", "type": "journal-article", "title": ["A study"],
+                  "author": [{"given": "Ada", "family": "Lovelace"}], "subject": ["biology"],
+                  "container-title": ["Journal"], "published-online": {"date-parts": [[2026, 12, 1]]},
+                  "relation": {"has-preprint": [{"id-type": "doi", "id": "10.1101/2026.01.01.123456"}]}}
+        def get(url):
+            self.assertIn("10.1234%2Fjournal", url)
+            return 200, {}, json.dumps({"message": record}).encode()
+        metadata, evidence = sources.fetch_crossref(get, "doi:10.1234/journal", now)
+        self.assertEqual(metadata["source"], "crossref")
+        self.assertEqual(metadata["page"], "https://doi.org/10.1234/journal")
+        self.assertEqual(evidence, [("doi:10.1101/2026.01.01.123456", "doi:10.1234/journal")])
+        record["type"] = "news-article"
+        self.assertEqual(sources.fetch_crossref(get, "doi:10.1234/journal", now), (None, []))
+
+    def test_s2_mixed_ids_append_only_verified_pairs(self):
+        payloads, evidence = [], []
+        rows = [{"externalIds": {"ArXiv": "2401.12345", "DOI": "10.1234/journal"},
+                 "url": None, "citationCount": 1},
+                {"externalIds": {"DOI": "10.1234/journal"}, "url": None, "citationCount": 2}]
+        def post(url, payload):
+            payloads.append(payload)
+            return 200, {}, json.dumps(rows).encode()
+        result = sources.fetch_s2(post, ["2401.12345", "doi:10.1234/journal"], evidence=evidence)
+        self.assertEqual(payloads[0]["ids"], ["ARXIV:2401.12345", "DOI:10.1234/journal"])
+        self.assertEqual(result["2401.12345"]["citations"], 1)
+        self.assertEqual(evidence, [("2401.12345", "doi:10.1234/journal")])
+
     def test_openreview_is_not_retried_but_other_hosts_are(self):
         from unittest.mock import patch
         from scripts import sources

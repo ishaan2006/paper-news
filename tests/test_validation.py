@@ -4,7 +4,8 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.validation import validate
+from scripts.update import split_artifact
+from scripts.validation import validate, validate_pair, validate_public, validate_state
 
 
 FIXTURE = json.loads(Path(__file__).with_name("expected.json").read_text(encoding="utf-8"))
@@ -105,6 +106,151 @@ class ValidationTests(unittest.TestCase):
         doc["generated_at"] = "2026-12-11T16:17:00+00:00"
         with self.assertRaises(ValueError):
             validate(doc)
+
+    def test_schema_7_doi_subjects_and_unclassified_journals(self):
+        doc = copy.deepcopy(FIXTURE)
+        bio_doi = "doi:10.1101/2026.12.10.100001"
+        med_doi = "doi:10.1101/2026.12.10.200001"
+        journal_doi = "doi:10.1038/s41586-026-00001-0"
+        plain_journal_doi = "doi:10.5555/unclassified-journal"
+
+        doc["papers"][bio_doi] = {
+            "title": "Bio Preprint", "authors": "A Author", "subjects": ["biorxiv:neuroscience"],
+            "version": 1, "submitted_at": "2026-12-10T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
+            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "source": "biorxiv", "page": "https://www.biorxiv.org/content/10.1101/2026.12.10.100001v1",
+            "pdf": "https://www.biorxiv.org/content/10.1101/2026.12.10.100001v1.full.pdf",
+            "fields": ["biology"], "venue": None,
+        }
+        doc["papers"][med_doi] = {
+            "title": "Med Preprint", "authors": "B Author", "subjects": ["medrxiv:infectious-diseases"],
+            "version": 1, "submitted_at": "2026-12-11T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
+            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "source": "medrxiv", "page": "https://www.medrxiv.org/content/10.1101/2026.12.10.200001v1",
+            "pdf": "https://www.medrxiv.org/content/10.1101/2026.12.10.200001v1.full.pdf",
+            "fields": ["medicine"], "venue": None,
+        }
+        doc["papers"][journal_doi] = {
+            "title": "Journal Article", "authors": "C Author", "subjects": ["crossref:multidisciplinary"],
+            "version": None, "submitted_at": "2026-12-11T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
+            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "source": "crossref", "page": "https://doi.org/10.1038/s41586-026-00001-0",
+            "pdf": None, "fields": [], "venue": "Nature",
+        }
+        doc["papers"][plain_journal_doi] = {
+            "title": "Unclassified Journal", "authors": "", "subjects": [],
+            "version": None, "submitted_at": None, "checked_at": "2026-12-11T16:17:00Z",
+            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "source": "crossref", "page": "https://doi.org/10.5555/unclassified-journal",
+            "pdf": None, "fields": [], "venue": "Journal of Things",
+        }
+
+        aliased_doi = "doi:10.1038/s41586-026-00002-1"
+        doc["aliases"] = {aliased_doi: bio_doi}
+        doc["alias_evidence"] = [[bio_doi, aliased_doi]]
+        doc["views"]["new"]["feeds"]["biorxiv"] = {
+            "status": "ok", "date": "2026-12-10", "checked_at": "2026-12-11T16:17:00Z",
+            "items": {bio_doi: "new", aliased_doi: "new"},
+            "dates": {bio_doi: "2026-12-10", aliased_doi: "2026-12-11"},
+        }
+        doc["views"]["new"]["feeds"]["medrxiv"] = {
+            "status": "ok", "date": "2026-12-11", "checked_at": "2026-12-11T16:17:00Z",
+            "items": {med_doi: "new"}, "dates": {med_doi: "2026-12-11"},
+        }
+        doc["views"]["new"]["feeds"]["stat"]["items"][journal_doi] = "new"
+        doc["views"]["new"]["feeds"]["stat"]["items"][plain_journal_doi] = "new"
+        from scripts.ranking import new_rows
+        doc["views"]["new"]["rows"] = new_rows(doc["views"]["new"]["feeds"], doc["aliases"])
+        validate(doc)
+
+        # Reject invalid DOI keys (uppercase or malformed) and empty arXiv subjects.
+        bad_doi = copy.deepcopy(doc)
+        bad_doi["papers"]["doi:10.5555/UPPER"] = bad_doi["papers"].pop(plain_journal_doi)
+        with self.assertRaises(ValueError):
+            validate(bad_doi)
+
+        bad_subj = copy.deepcopy(doc)
+        bad_subj["papers"][bio_doi]["subjects"] = ["unknown:neuroscience"]
+        with self.assertRaises(ValueError):
+            validate(bad_subj)
+
+        bad_arxiv = copy.deepcopy(doc)
+        bad_arxiv["papers"]["2612.00001"]["subjects"] = []
+        with self.assertRaises(ValueError):
+            validate(bad_arxiv)
+
+    def test_public_state_and_pair_validation(self):
+        pub, state = split_artifact(FIXTURE)
+        pub_before = copy.deepcopy(pub)
+        state_before = copy.deepcopy(state)
+        self.assertIsNone(validate_public(pub))
+        self.assertIsNone(validate_state(state))
+        self.assertIsNone(validate_pair(pub, state))
+        self.assertEqual(pub, pub_before)
+        self.assertEqual(state, state_before)
+
+        # Build-only fields must be stripped from the public artifact.
+        for key in ("code_checked_at", "history", "alias_evidence", "alias_conflicts"):
+            self.assertNotIn(key, pub)
+            leaked = copy.deepcopy(pub)
+            leaked[key] = FIXTURE[key]
+            with self.assertRaises(ValueError):
+                validate_public(leaked)
+
+        for paper in pub["papers"].values():
+            self.assertNotIn("checked_at", paper)
+            if paper["openreview"] is not None:
+                self.assertNotIn("checked", paper["openreview"])
+            if paper["s2"] is not None:
+                self.assertNotIn("checked", paper["s2"])
+
+        leaked_paper = copy.deepcopy(pub)
+        leaked_paper["papers"]["2612.00001"]["checked_at"] = "2026-12-11T16:17:00Z"
+        with self.assertRaises(ValueError):
+            validate_public(leaked_paper)
+
+        leaked_or = copy.deepcopy(pub)
+        leaked_or["papers"]["2612.00001"]["openreview"]["checked"] = "2026-12-11"
+        with self.assertRaises(ValueError):
+            validate_public(leaked_or)
+
+        leaked_s2 = copy.deepcopy(pub)
+        leaked_s2["papers"]["2612.00001"]["s2"]["checked"] = "2026-12-11"
+        with self.assertRaises(ValueError):
+            validate_public(leaked_s2)
+
+        # Internal fixture cannot pass validate_public, and public cannot pass internal validate.
+        with self.assertRaises(ValueError):
+            validate_public(copy.deepcopy(FIXTURE))
+        with self.assertRaises(ValueError):
+            validate(copy.deepcopy(pub))
+
+        # Generation, timestamp, paper set, and enrichment mismatches fail validate_pair.
+        bad_gen = copy.deepcopy(state)
+        bad_gen["generation"] = "0" * 32
+        with self.assertRaises(ValueError):
+            validate_pair(pub, bad_gen)
+
+        bad_time = copy.deepcopy(state)
+        bad_time["generated_at"] = "2026-12-11T16:18:00Z"
+        with self.assertRaises(ValueError):
+            validate_pair(pub, bad_time)
+
+        bad_papers = copy.deepcopy(state)
+        bad_papers["papers"].pop("2612.00001")
+        with self.assertRaises(ValueError):
+            validate_pair(pub, bad_papers)
+
+        bad_s2 = copy.deepcopy(state)
+        bad_s2["papers"]["2612.00001"]["s2"] = None
+        with self.assertRaises(ValueError):
+            validate_pair(pub, bad_s2)
+
+        # Invalid state fields fail validate_state.
+        bad_state_schema = copy.deepcopy(state)
+        bad_state_schema["schema"] = 6
+        with self.assertRaises(ValueError):
+            validate_state(bad_state_schema)
 
 
 if __name__ == "__main__":

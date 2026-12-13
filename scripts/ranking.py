@@ -45,11 +45,14 @@ def rank(samples, end, base, interior):
     return sorted(rows, key=lambda row: (row["before"] - row["total"], row["from"], row["id"]))
 
 
-def new_rows(feeds):
+def new_rows(feeds, aliases=None):
+    aliases = aliases or {}
     latest = {}
     for feed in feeds.values():
-        date = feed["date"]
+        dates = feed.get("dates", {})
         for paper_id, kind in feed["items"].items():
+            date = dates.get(paper_id, feed["date"])
+            paper_id = aliases.get(paper_id, paper_id)
             old = latest.get(paper_id)
             if old is None or (date, kind == "new") > (old["date"], old["kind"] == "new"):
                 latest[paper_id] = {"id": paper_id, "date": date, "kind": kind}
@@ -60,6 +63,27 @@ def new_rows(feeds):
         return (-int(day.replace("-", "")), hashlib.sha256(token).digest(), row["id"])
 
     return sorted(latest.values(), key=key)
+
+
+def canonical_gains(stories_by_paper, aliases):
+    """Group linked versions by canonical key and count each stable story once."""
+    grouped = {}
+    for key, stories in stories_by_paper.items():
+        canonical = aliases.get(key, key)
+        for story in stories:
+            old = grouped.setdefault(canonical, {}).get(story["id"])
+            rank = lambda item: (item.get("points", 0), item.get("engagement", 0),
+                                 tuple(sorted((name, repr(value)) for name, value in item.items())))
+            if old is None or rank(story) > rank(old):
+                grouped[canonical][story["id"]] = story
+    def story_order(story):
+        if "points" in story:
+            story_id = story["id"]
+            return (-story["points"], -story.get("comments", 0),
+                    (0, int(story_id)) if story_id.isdigit() else (1, story_id))
+        return (-story.get("engagement", 0), story["id"])
+
+    return {key: sorted(stories.values(), key=story_order) for key, stories in grouped.items()}
 
 
 def usable(samples, end, base):

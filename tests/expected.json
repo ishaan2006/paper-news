@@ -1,5 +1,5 @@
 {
-  "schema": 6,
+  "schema": 7,
   "generated_at": "2026-12-11T16:17:00Z",
   "source": "archive",
   "hot_hours": 6,
@@ -35,6 +35,9 @@
       }
     ]
   },
+  "aliases": {},
+  "alias_evidence": [],
+  "alias_conflicts": [],
   "papers": {
     "2612.00001": {
       "title": "Index & Search",
@@ -64,7 +67,15 @@
         "citations": 12,
         "influential": 3,
         "tldr": "A fast index for search."
-      }
+      },
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00001",
+      "pdf": "https://arxiv.org/pdf/2612.00001.pdf",
+      "fields": [
+        "computing",
+        "math-stat"
+      ],
+      "venue": null
     },
     "2612.00002": {
       "title": "Earlier Peak",
@@ -96,7 +107,14 @@
         "citations": 0,
         "influential": 0,
         "tldr": null
-      }
+      },
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00002",
+      "pdf": "https://arxiv.org/pdf/2612.00002.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null
     },
     "2612.00003": {
       "title": "Newly Tracked",
@@ -124,7 +142,14 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      }
+      },
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00003",
+      "pdf": "https://arxiv.org/pdf/2612.00003.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null
     },
     "2612.00005": {
       "title": "Untallied <paper>",
@@ -156,7 +181,14 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      }
+      },
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00005",
+      "pdf": "https://arxiv.org/pdf/2612.00005.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null
     },
     "2612.00006": {
       "title": "Across Fields",
@@ -171,7 +203,14 @@
       "hn": null,
       "bsky": null,
       "openreview": null,
-      "s2": null
+      "s2": null,
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00006",
+      "pdf": "https://arxiv.org/pdf/2612.00006.pdf",
+      "fields": [
+        "math-stat"
+      ],
+      "venue": null
     },
     "2612.00008": {
       "title": "Beyond CS",
@@ -199,7 +238,14 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      }
+      },
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00008",
+      "pdf": "https://arxiv.org/pdf/2612.00008.pdf",
+      "fields": [
+        "math-stat"
+      ],
+      "venue": null
     }
   },
   "views": {
@@ -475,6 +521,20 @@
             "2612.00001": "cross",
             "2612.00006": "cross"
           },
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "biorxiv": {
+          "status": "quiet",
+          "date": null,
+          "dates": {},
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "medrxiv": {
+          "status": "quiet",
+          "date": null,
+          "dates": {},
+          "items": {},
           "checked_at": "2026-12-11T16:17:00Z"
         }
       },

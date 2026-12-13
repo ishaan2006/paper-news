@@ -316,33 +316,64 @@ def _arxiv_url_key(url):
         return None
 
 
-def fetch_hn(get, now):
-    """HN stories linking to arXiv over the last 7 days: {paper id: [story, ...]}.
+_ATTENTION_DOMAINS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "doi.org", "nature.com", "science.org",
+                     "pnas.org", "cell.com")
 
-    Each story is {"id", "points", "comments", "created"} with created in Unix seconds,
-    sorted best first (points, comments, lower story ID)."""
+
+def _domain_url(url):
+    from scripts.paper_ids import paper_key
+    key = paper_key(url)
+    if not key:
+        return None, None
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except (ValueError, AttributeError):
+        return None, None
+    server = "biorxiv" if host.endswith("biorxiv.org") else "medrxiv" if host.endswith("medrxiv.org") else None
+    return key, server
+
+
+def _domain_matches(host, domain):
+    return host == domain or host.endswith("." + domain)
+
+
+def fetch_hn(get, now):
+    """HN stories linking to supported paper hosts, grouped by canonical paper."""
     since = int((now - timedelta(days=7)).timestamp())
-    url = HN_URL + "?" + urllib.parse.urlencode({
-        "query": "arxiv.org", "restrictSearchableAttributes": "url", "tags": "story",
-        "numericFilters": f"created_at_i>{since}", "hitsPerPage": 1000})
-    data = _fetch_json(get, url, LIMITS["daily"])
-    hits = data.get("hits") if isinstance(data, dict) else None
-    if not isinstance(hits, list):
-        raise ValueError("HN response must contain a hits array")
-    papers, seen = {}, set()
-    for hit in hits:
-        if not isinstance(hit, dict):
-            raise ValueError("invalid HN hit")
-        key = _arxiv_url_key(hit.get("url"))
-        story = hit.get("objectID")
-        numbers = (hit.get("points"), hit.get("num_comments"), hit.get("created_at_i"))
-        if key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story) or story in seen:
+    papers, seen, succeeded = {}, set(), 0
+    resolved = {domain: 0 for domain in _ATTENTION_DOMAINS}
+    for domain in _ATTENTION_DOMAINS:
+        url = HN_URL + "?" + urllib.parse.urlencode({
+            "query": domain, "restrictSearchableAttributes": "url", "tags": "story",
+            "numericFilters": f"created_at_i>{since}", "hitsPerPage": 1000})
+        try:
+            data = _fetch_json(get, url, LIMITS["daily"])
+            hits = data.get("hits") if isinstance(data, dict) else None
+            if not isinstance(hits, list): raise ValueError("HN response must contain a hits array")
+            succeeded += 1
+        except (OSError, ValueError) as exc:
+            LOG.warning("HN domain query failed domain=%s error=%s", domain, exc)
             continue
-        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in numbers):
-            continue
-        seen.add(story)
-        papers.setdefault(key, []).append(
-            {"id": story, "points": numbers[0], "comments": numbers[1], "created": numbers[2]})
+        for hit in hits:
+            if not isinstance(hit, dict): continue
+            url_value = hit.get("url")
+            key, server = _domain_url(url_value)
+            story = hit.get("objectID")
+            numbers = (hit.get("points"), hit.get("num_comments"), hit.get("created_at_i"))
+            if (key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story)
+                    or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in numbers)):
+                continue
+            host = _host(url_value) if isinstance(url_value, str) else ""
+            actual_domain = next((d for d in _ATTENTION_DOMAINS if _domain_matches(host, d)), None)
+            if not actual_domain: continue
+            resolved[actual_domain] += 1
+            if story in seen: continue
+            seen.add(story)
+            entry = {"id": story, "points": numbers[0], "comments": numbers[1], "created": numbers[2]}
+            if server: entry["server"] = server
+            papers.setdefault(key, []).append(entry)
+    for domain, count in resolved.items(): LOG.info("HN resolved domain=%s links=%d", domain, count)
+    if not succeeded: raise OSError("all HN domain queries failed")
     for stories in papers.values():
         stories.sort(key=lambda x: (-x["points"], -x["comments"], int(x["id"])))
     return papers
@@ -369,43 +400,59 @@ def _bsky_links(post):
 
 
 def fetch_bsky(get, now):
-    """Bluesky posts linking to arXiv: {paper id: [post, ...]}, best first.
-
-    Unauthenticated search serves only the first page, so this reads the latest 100 and the
-    top 100 posts. Each post is {"id": stable hash, "post": "did/rkey", "engagement", "created"}."""
+    """Bluesky posts linking to supported paper hosts, grouped by canonical paper."""
     import base64, hashlib
-    posts = {}
-    for sort in ("latest", "top"):
-        data = _fetch_json(get, BSKY_URL + "?" + urllib.parse.urlencode(
-            {"q": "domain:arxiv.org", "sort": sort, "limit": 100}), LIMITS["daily"])
-        rows = data.get("posts") if isinstance(data, dict) else None
-        if not isinstance(rows, list):
-            raise ValueError("Bluesky response must contain a posts array")
-        for post in rows:
-            if isinstance(post, dict) and isinstance(post.get("uri"), str):
-                posts[post["uri"]] = post
+    posts, succeeded = {}, 0
+    resolved = {domain: 0 for domain in _ATTENTION_DOMAINS}
+    for domain in _ATTENTION_DOMAINS:
+        for sort in ("latest", "top"):
+            url = BSKY_URL + "?" + urllib.parse.urlencode(
+                {"q": "domain:" + domain, "sort": sort, "limit": 100})
+            try:
+                data = _fetch_json(get, url, LIMITS["daily"])
+                rows = data.get("posts") if isinstance(data, dict) else None
+                if not isinstance(rows, list): raise ValueError("Bluesky response must contain a posts array")
+                succeeded += 1
+            except (OSError, ValueError) as exc:
+                LOG.warning("Bluesky domain query failed domain=%s sort=%s error=%s", domain, sort, exc)
+                continue
+            for post in rows:
+                if isinstance(post, dict) and isinstance(post.get("uri"), str): posts.setdefault(post["uri"], post)
+    if not succeeded: raise OSError("all Bluesky domain queries failed")
     papers = {}
     for uri, post in posts.items():
         parts = uri.removeprefix("at://").split("/")
         if len(parts) != 3 or parts[1] != "app.bsky.feed.post" or not _DID.fullmatch(parts[0]) or not _RKEY.fullmatch(parts[2]):
             continue
         counts = [post.get(k) for k in ("likeCount", "repostCount", "quoteCount")]
-        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts):
-            continue
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts): continue
+        record = post.get("record") if isinstance(post.get("record"), dict) else {}
+        # Missing legacy creation time cannot safely establish a new post inside the gain window.
+        created_raw = record.get("createdAt")
         try:
-            created = datetime.fromisoformat(post["indexedAt"].replace("Z", "+00:00"))
+            created = datetime.fromisoformat(created_raw.replace("Z", "+00:00")) if isinstance(created_raw, str) else datetime(1970, 1, 1, tzinfo=timezone.utc)
+            indexed = datetime.fromisoformat(post["indexedAt"].replace("Z", "+00:00"))
         except (KeyError, AttributeError, TypeError, ValueError):
             continue
-        if created.tzinfo is None or created > now + timedelta(minutes=5):
+        if (created.tzinfo is None or indexed.tzinfo is None or created > indexed
+                or created > now + timedelta(minutes=5) or indexed > now + timedelta(minutes=5)):
             continue
-        keys = {k for k in map(_arxiv_url_key, _bsky_links(post)) if k}
+        links = [_domain_url(link) for link in _bsky_links(post)]
+        keys = {key for key, _server in links if key}
+        for link in _bsky_links(post):
+            host = _host(link) if isinstance(link, str) else ""
+            domain = next((d for d in _ATTENTION_DOMAINS if _domain_matches(host, d)), None)
+            if domain: resolved[domain] += 1
         digest = base64.b32encode(hashlib.sha256(uri.encode()).digest()).decode().lower()[:12]
         entry = {"id": digest, "post": f"{parts[0]}/{parts[2]}", "engagement": sum(counts),
                  "created": int(created.timestamp())}
         for key in keys:
-            papers.setdefault(key, []).append(dict(entry))
-    for entries in papers.values():
-        entries.sort(key=lambda x: (-x["engagement"], x["id"]))
+            server = next((server for candidate, server in links if candidate == key and server), None)
+            item = dict(entry)
+            if server: item["server"] = server
+            papers.setdefault(key, []).append(item)
+    for domain, count in resolved.items(): LOG.info("Bluesky resolved domain=%s links=%d", domain, count)
+    for entries in papers.values(): entries.sort(key=lambda x: (-x["engagement"], x["id"]))
     return papers
 
 
@@ -470,12 +517,18 @@ def post(url, payload):
 _S2_URL = re.compile(r"https://www\.semanticscholar\.org/paper/[0-9a-f]{40}\Z")
 
 
-def fetch_s2(post_json, ids):
-    """Semantic Scholar context for up to 500 arXiv IDs: {id: {"url", "citations", "influential", "tldr"} or None}."""
+def fetch_s2(post_json, ids, *, evidence=None):
+    """Semantic Scholar context for up to 500 paper keys; optionally append verified pairs."""
+    from scripts.paper_ids import doi_key
     ids = list(ids)
     if not 0 < len(ids) <= 500:
         raise ValueError("a Semantic Scholar batch holds 1 to 500 IDs")
-    status, _headers, body = post_json(S2_BATCH_URL, {"ids": [f"ARXIV:{key}" for key in ids]})
+    external = []
+    for key in ids:
+        if re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}", key): external.append("ARXIV:" + key)
+        elif key.startswith("doi:") and doi_key(key[4:]) == key: external.append("DOI:" + key[4:])
+        else: raise ValueError("invalid Semantic Scholar paper key")
+    status, _headers, body = post_json(S2_BATCH_URL, {"ids": external})
     if status != 200:
         raise OSError(f"Semantic Scholar returned {status}")
     if len(body) > LIMITS["daily"]:
@@ -489,14 +542,100 @@ def fetch_s2(post_json, ids):
         if not isinstance(row, dict):
             result[key] = None
             continue
-        if (row.get("externalIds") or {}).get("ArXiv") not in (None, key):
+        external_ids = row.get("externalIds") if isinstance(row.get("externalIds"), dict) else {}
+        if key.startswith("doi:"):
+            returned = external_ids.get("DOI")
+            if not isinstance(returned, str) or doi_key(returned) != key:
+                raise ValueError("Semantic Scholar did not verify the requested DOI")
+        elif external_ids.get("ArXiv") not in (None, key):
             raise ValueError("Semantic Scholar returned a different paper")
         url = row.get("url") if isinstance(row.get("url"), str) and _S2_URL.fullmatch(row["url"]) else None
         tldr = (row.get("tldr") or {}).get("text") if isinstance(row.get("tldr"), dict) else None
         tldr = " ".join(tldr.split())[:600] if isinstance(tldr, str) and tldr.strip() else None
         result[key] = {"url": url, "citations": count(row.get("citationCount")),
                        "influential": count(row.get("influentialCitationCount")), "tldr": tldr}
+        arxiv_id = external_ids.get("ArXiv")
+        doi_id = external_ids.get("DOI")
+        arxiv_match = re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}", arxiv_id) if isinstance(arxiv_id, str) else None
+        journal_key = doi_key(doi_id) if isinstance(doi_id, str) else None
+        if evidence is not None and arxiv_match and journal_key and journal_key.startswith("doi:"):
+            pair = (arxiv_match.group(), journal_key)
+            if pair not in evidence: evidence.append(pair)
     return result
+
+
+def fetch_crossref(get, key, now):
+    """Fetch verified Crossref journal/proceedings metadata and explicit preprint relations."""
+    from scripts.paper_ids import doi_key, paper_fields
+    if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
+        raise ValueError("Crossref requires a canonical DOI key")
+    doi = key[4:]
+    url = "https://api.crossref.org/works/" + urllib.parse.quote(doi, safe="")
+    data = _fetch_json(get, url, LIMITS["daily"])
+    message = data.get("message") if isinstance(data, dict) else None
+    if not isinstance(message, dict) or doi_key(message.get("DOI")) != key:
+        return None, []
+    kind = message.get("type")
+    if kind not in {"journal-article", "proceedings-article"}:
+        return None, []
+    titles = message.get("title")
+    title = " ".join(titles[0].split()) if isinstance(titles, list) and titles and isinstance(titles[0], str) else ""
+    subtype = message.get("subtype")
+    if (not title or len(title) > 1000 or "10.1038/d41586." in key
+            or (isinstance(subtype, str) and re.search(r"news|editorial|commentary", subtype, re.I))):
+        return None, []
+    authors = message.get("author")
+    names = []
+    if isinstance(authors, list):
+        for author in authors:
+            if not isinstance(author, dict): continue
+            name = " ".join(" ".join(str(author.get(k, "")).split()) for k in ("given", "family")).strip()
+            if name: names.append(name)
+    issued = message.get("published-print") or message.get("published-online") or message.get("published")
+    date_parts = issued.get("date-parts") if isinstance(issued, dict) else None
+    submitted = None
+    try:
+        y, m, d = (date_parts[0] + [1, 1])[:3]
+        submitted = datetime(int(y), int(m), int(d), tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, IndexError, OverflowError):
+        pass
+    page = "https://doi.org/" + urllib.parse.quote(doi, safe="/():;._-')")
+    pdf = None
+    links = message.get("link")
+    if isinstance(links, list):
+        for item in links:
+            if not isinstance(item, dict) or item.get("content-type") != "application/pdf" or not isinstance(item.get("URL"), str):
+                continue
+            try:
+                pdf_url = urllib.parse.urlsplit(item["URL"])
+                if pdf_url.scheme == "https" and pdf_url.hostname and not pdf_url.username and not pdf_url.password and not pdf_url.port:
+                    pdf = item["URL"]
+                    break
+            except ValueError:
+                continue
+    subjects_raw = message.get("subject")
+    subjects = ["crossref:" + " ".join(x.split()) for x in subjects_raw if isinstance(x, str)] if isinstance(subjects_raw, list) else []
+    container = message.get("container-title")
+    venue = " ".join(container[0].split())[:200] if isinstance(container, list) and container and isinstance(container[0], str) else None
+    stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    metadata = {"title": title, "authors": ", ".join(names), "subjects": sorted(set(subjects)),
+                "version": None, "submitted_at": submitted, "checked_at": stamp, "code": None,
+                "source": "crossref", "page": page, "pdf": pdf,
+                "fields": paper_fields(subjects), "venue": venue}
+    evidence = []
+    relations = message.get("relation")
+    if isinstance(relations, dict):
+        for relation_type in ("is-preprint-of", "has-preprint"):
+            rows = relations.get(relation_type)
+            if not isinstance(rows, list): continue
+            candidates = {doi_key(row.get("id")) for row in rows if isinstance(row, dict)
+                          and row.get("id-type") == "doi" and isinstance(row.get("id"), str)}
+            candidates.discard(None)
+            if len(candidates) == 1:
+                related = next(iter(candidates))
+                pair = (key, related) if relation_type == "is-preprint-of" else (related, key)
+                evidence.append(pair)
+    return metadata, sorted(set(evidence))
 
 
 def daily(get, date):

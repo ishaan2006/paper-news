@@ -8,14 +8,15 @@ import gzip
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import tempfile
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
-from scripts import arxiv, ranking, sources
-from scripts.validation import validate
+from scripts import arxiv, paper_ids, preprints, ranking, sources
+from scripts.validation import validate, validate_pair, validate_public, validate_state
 
 LOG = logging.getLogger(__name__)
 HOT_HOURS = 6
@@ -121,9 +122,25 @@ def _edition(previous, source, now, get):
         return kept, {}, False
 
 
+def _rxiv_edition(previous, server, now, get):
+    prior = previous.get("views", {}).get("new", {}).get("feeds", {}).get(server) if previous else None
+    try:
+        edition, papers, evidence = preprints.fetch_rxiv(get, server, now)
+        edition.update(checked_at=_stamp(now), status=edition.get("status", "ok"))
+        return edition, papers, evidence, False
+    except (OSError, ValueError) as exc:
+        LOG.warning("%s feed failed: %s", server, exc)
+        kept = copy.deepcopy(prior) if prior else {
+            "status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}}
+        if prior:
+            kept["status"] = "carried"
+        return kept, {}, [], False
+
+
 HISTORY_HOURS = 26
 STORY_SOURCES = {"hn": "points", "bsky": "engagement"}  # source -> the count each story accumulates
 OPENREVIEW_LOOKUPS = 20  # per build; ranked papers are checked at most once per UTC day
+RXIV_REQUESTS = 20  # per server per build, including edition pages and DOI lookups
 
 
 def _story_history(old, source, now):
@@ -156,32 +173,74 @@ def _story_gains(stories_by_paper, history, base, field):
     return gains
 
 
-def _semantic_scholar(papers, order, old, now, post):
+def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hours):
+    """Return DOI papers with positive gains in a publishable ranked window, highest gain first."""
+    priorities = {}
+    for name, base_key, hours in (("hot", "Bhot", hot_hours), ("24h", "Bday", 24)):
+        end, base = selected["T"], selected[base_key]
+        if end is None or base is None or not ranking.usable(samples, end, base):
+            continue
+        prior = _previous_view(old, name, hours, end)
+        if prior and end < _parse_stamp(prior["as_of"]):
+            continue
+        for source, field in STORY_SOURCES.items():
+            entries = stories[source]
+            if entries is None:
+                continue
+            for key, gain in _story_gains(entries, histories[source], base, field).items():
+                if key.startswith("doi:"):
+                    priorities[key] = max(gain, priorities.get(key, 0))
+    return priorities
+
+
+def _limited_rxiv_get(get, server, used):
+    def request(url):
+        if used[server] >= RXIV_REQUESTS:
+            raise OSError(f"{server} request budget exhausted")
+        used[server] += 1
+        return get(url)
+    return request
+
+
+def _prior_paper(old, key, aliases=None):
+    records = (old or {}).get("papers", {})
+    if key in records:
+        return records[key]
+    return next((records[alias] for alias, canonical in sorted((aliases or {}).items())
+                 if canonical == key and alias in records), {})
+
+
+def _semantic_scholar(papers, order, old, now, post, evidence=None, aliases=None):
     """One batch per build for ranked papers not checked today; failures keep the last values."""
     today = _stamp(now)[:10]
-    prior = (old or {}).get("papers", {})
     for key in papers:
-        papers[key]["s2"] = copy.deepcopy(prior.get(key, {}).get("s2"))
+        papers[key]["s2"] = copy.deepcopy(_prior_paper(old, key, aliases).get("s2"))
     due = [key for key in order if not papers[key]["s2"] or papers[key]["s2"]["checked"] != today][:500]
     if post is None or not due:
         return
+    s2_evidence = []
     try:
-        found = sources.fetch_s2(post, due)
+        found = sources.fetch_s2(post, due, evidence=s2_evidence)
     except (OSError, ValueError) as exc:
         LOG.warning("optional Semantic Scholar lookup failed: %s", exc)
         return
+    if evidence is not None and s2_evidence:
+        for pair in s2_evidence:
+            item = [pair[0], pair[1]]
+            if item not in evidence:
+                evidence.append(item)
+        evidence.sort()
     empty = {"url": None, "citations": None, "influential": None, "tldr": None}
     for key in due:
         papers[key]["s2"] = {"checked": today, **(found.get(key) or empty)}
 
 
-def _openreview(papers, order, old, now, get):
+def _openreview(papers, order, old, now, get, aliases=None):
     """Attach venue badges to ranked papers, re-checking each at most once per UTC day."""
     today = _stamp(now)[:10]
-    prior = (old or {}).get("papers", {})
     budget, failures = OPENREVIEW_LOOKUPS, 0
     for key in papers:
-        papers[key]["openreview"] = copy.deepcopy(prior.get(key, {}).get("openreview"))
+        papers[key]["openreview"] = copy.deepcopy(_prior_paper(old, key, aliases).get("openreview"))
     for key in order:
         cached = papers[key]["openreview"]
         if cached and cached["checked"] == today:
@@ -262,6 +321,167 @@ def _resolve(ids, fresh_rss, previous, now, preferred_order, get):
     return output, unresolved
 
 
+def upgrade_legacy(doc):
+    """Return a copied internal schema-7 document; schema 6 gains DOI metadata defaults."""
+    value = copy.deepcopy(doc)
+    if not isinstance(value, dict) or value.get("schema") not in (6, 7):
+        raise ValueError("only internal schema 6 or 7 documents can be upgraded")
+    if value["schema"] == 7:
+        return value
+    for key, paper in value.get("papers", {}).items():
+        paper.setdefault("source", "arxiv")
+        paper.setdefault("page", f"https://arxiv.org/abs/{key}")
+        paper.setdefault("pdf", f"https://arxiv.org/pdf/{key}.pdf")
+        paper.setdefault("fields", _fields(paper.get("subjects", [])))
+        paper.setdefault("venue", None)
+    value["aliases"] = {}
+    value.setdefault("alias_evidence", [])
+    value.setdefault("alias_conflicts", [])
+    feeds = value.get("views", {}).get("new", {}).get("feeds")
+    if isinstance(feeds, dict):
+        for server in ("biorxiv", "medrxiv"):
+            feeds.setdefault(server, {"status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}})
+    value["schema"] = 7
+    return value
+
+
+def _fields(subjects):
+    return paper_ids.paper_fields(subjects)
+
+
+def _confirmed_alias_evidence(evidence, papers):
+    """Keep Crossref suggestions only when a known preprint record confirms one endpoint."""
+    arxiv_id = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z")
+
+    def preprint(key):
+        return (bool(arxiv_id.fullmatch(key))
+                or papers.get(key, {}).get("source") in ("biorxiv", "medrxiv"))
+
+    confirmed = set()
+    for pair in evidence:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            continue
+        left, right = pair
+        left_pre, right_pre = preprint(left), preprint(right)
+        if left_pre != right_pre:
+            confirmed.add((left, right) if left_pre else (right, left))
+    return [list(pair) for pair in sorted(confirmed)]
+
+
+def _aliases(old, evidence, papers):
+    """Build direct aliases from oriented preprint-to-journal evidence."""
+    old = old or {}
+    prior_evidence = old.get("alias_evidence", [])
+    known_papers = {**old.get("papers", {}), **papers}
+    arxiv_id = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z")
+
+    def saved_preprint(key):
+        return (bool(arxiv_id.fullmatch(key))
+                or key.startswith(("doi:10.1101/", "doi:10.64898/"))
+                or known_papers.get(key, {}).get("source") in ("biorxiv", "medrxiv"))
+
+    trusted_prior = [pair for pair in prior_evidence if isinstance(pair, (tuple, list))
+                     and len(pair) == 2 and isinstance(pair[0], str) and saved_preprint(pair[0])]
+    pairs = sorted({tuple(pair) for pair in [*trusted_prior, *evidence]
+                    if isinstance(pair, (list, tuple)) and len(pair) == 2
+                    and all(isinstance(key, str) for key in pair) and pair[0] != pair[1]})
+    outgoing, incoming, adjacent = {}, {}, {}
+    for left, right in pairs:
+        outgoing.setdefault(left, set()).add(right)
+        incoming.setdefault(right, set()).add(left)
+        adjacent.setdefault(left, set()).add(right)
+        adjacent.setdefault(right, set()).add(left)
+
+    bad = {key for key, targets in outgoing.items() if len(targets) > 1}
+    for key, sources in incoming.items():
+        # Multiple arXiv IDs may share a journal DOI when each external ID was explicitly confirmed.
+        if len(sources) > 1 and not all(arxiv_id.fullmatch(source) for source in sources):
+            bad.add(key)
+
+    # A component with a directed cycle cannot have a safe canonical target.
+    indegree = {key: len(incoming.get(key, ())) for key in adjacent}
+    ready = [key for key, count in indegree.items() if count == 0]
+    processed = set()
+    while ready:
+        key = ready.pop()
+        processed.add(key)
+        for target in outgoing.get(key, ()):
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                ready.append(target)
+    bad.update(set(adjacent) - processed)
+
+    components, seen = [], set()
+    for start in sorted(adjacent):
+        if start in seen:
+            continue
+        component, pending = set(), [start]
+        while pending:
+            key = pending.pop()
+            if key in component:
+                continue
+            component.add(key)
+            pending.extend(adjacent[key] - component)
+        seen.update(component)
+        components.append(component)
+
+    def priority(key):
+        source = papers.get(key, {}).get("source") or ""
+        if arxiv_id.fullmatch(key):
+            return 0, key
+        if source in ("biorxiv", "medrxiv") or (key in outgoing and key not in incoming):
+            return 1, key
+        return (2 if key in outgoing else 3), key
+
+    aliases, conflicts = {}, []
+    for component in components:
+        if component & bad:
+            conflicts.extend(pair for pair in pairs if pair[0] in component)
+            continue
+        canonical = min(component, key=priority)
+        aliases.update((key, canonical) for key in component if key != canonical)
+    return aliases, [list(pair) for pair in pairs], [list(pair) for pair in sorted(conflicts)]
+
+
+def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
+    """Resolve only eligible DOI candidates, in observed-gain order."""
+    result, unresolved, evidence = {}, set(), []
+    crossref_budget = 30
+    for key in sorted(priorities, key=lambda item: (-priorities[item], item)):
+        canonical = aliases.get(key, key)
+        if canonical in fresh:
+            result[canonical] = copy.deepcopy(fresh[canonical])
+            continue
+        prior = _prior_paper(old, canonical, aliases) or _prior_paper(old, key, aliases)
+        if prior:
+            try:
+                if now - _parse_stamp(prior["checked_at"]) < dt.timedelta(days=7):
+                    result[canonical] = copy.deepcopy(prior)
+                    continue
+            except (KeyError, TypeError, ValueError):
+                pass
+        paper, links = None, []
+        servers = hints.get(key, set())
+        if len(servers) == 1:
+            try:
+                server = next(iter(servers))
+                paper, links = preprints.lookup_rxiv(rxiv_gets[server], server, canonical, now)
+            except (OSError, ValueError) as exc:
+                LOG.warning("optional preprint lookup failed: %s", exc)
+        if paper is None and crossref_budget:
+            crossref_budget -= 1
+            try:
+                paper, links = sources.fetch_crossref(get, canonical, now)
+            except (OSError, ValueError) as exc:
+                LOG.warning("optional Crossref lookup failed: %s", exc)
+        if paper is not None:
+            result[canonical] = paper
+            evidence.extend(links)
+        else:
+            unresolved.add(canonical)
+    return result, unresolved, evidence
+
+
 def _source_class(url):
     """Classify a request without retaining its query or full URL."""
     parts = urlsplit(url)
@@ -270,6 +490,10 @@ def _source_class(url):
         return "rss_" + path.rsplit("/", 1)[-1]
     if parts.hostname == "export.arxiv.org":
         return "atom"
+    if parts.hostname == "api.biorxiv.org":
+        return "rxiv"
+    if parts.hostname == "api.crossref.org":
+        return "crossref"
     if "/commits/" in path:
         return "commit_listing"
     if "/daily-papers-stats/resolve/" in path:
@@ -362,13 +586,21 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     now = now.astimezone(UTC).replace(microsecond=0)
     if hot_hours not in (6, 12, 24):
         raise ValueError("hot_hours must be 6, 12, or 24")
-    old = copy.deepcopy(previous) if previous is not None else None
-    feeds, rss_meta = {}, {}
+    old = upgrade_legacy(previous) if previous is not None else None
+    feeds, rss_meta, rxiv_meta, alias_evidence = {}, {}, {}, []
+    rxiv_used = {server: 0 for server in preprints.SERVERS}
     cache_hits = 0
     for source in arxiv.ARCHIVES:
         feeds[source], rss_meta[source], reused = _edition(old, source, now, get)
         cache_hits += int(reused)
         stats["feeds"][source] = {"status": feeds[source]["status"], "date": feeds[source]["date"]}
+    for server in ("biorxiv", "medrxiv"):
+        feeds[server], papers, evidence, reused = _rxiv_edition(
+            old, server, now, _limited_rxiv_get(get, server, rxiv_used))
+        rxiv_meta.update(papers)
+        alias_evidence.extend(evidence)
+        cache_hits += int(reused)
+        stats["feeds"][server] = {"status": feeds[server]["status"], "date": feeds[server]["date"]}
     stats["cache_hits"] = cache_hits
 
     # Discussion sources are optional: a failure removes their contribution and never blocks a build.
@@ -380,6 +612,12 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             LOG.warning("optional %s lookup failed: %s", source, exc)
             stories[source] = None
         histories[source] = _story_history(old, source, now)
+
+    fresh = _merge_rss(rss_meta)
+    fresh.update(rxiv_meta)
+    aliases, alias_evidence, alias_conflicts = _aliases(old, alias_evidence, fresh)
+    canonical_stories = {source: ranking.canonical_gains(rows, aliases) if rows is not None else None
+                         for source, rows in stories.items()}
 
     samples, endpoint_sha = {}, {}
     selected = {"T": None, "P": None, "Bhot": None, "Bday": None}
@@ -404,6 +642,37 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     except (OSError, ValueError) as exc:
         LOG.warning("archive history unavailable: %s", exc)
         selected = {"T": None, "P": None, "Bhot": None, "Bday": None}
+
+    doi_priorities = _eligible_doi_candidates(canonical_stories, histories, selected, samples, old, hot_hours)
+    hints = {}
+    for server in preprints.SERVERS:
+        for key in feeds[server]["items"]:
+            canonical = aliases.get(key, key)
+            if canonical.startswith("doi:"):
+                doi_priorities.setdefault(canonical, 0)
+                hints.setdefault(canonical, set()).add(server)
+    for entries in stories.values():
+        for key, rows in (entries or {}).items():
+            canonical = aliases.get(key, key)
+            if canonical not in doi_priorities:
+                continue
+            servers = {row.get("server") for row in rows if row.get("server") in preprints.SERVERS}
+            if servers:
+                hints.setdefault(canonical, set()).update(servers)
+    rxiv_gets = {server: _limited_rxiv_get(get, server, rxiv_used) for server in preprints.SERVERS}
+    doi_meta, unresolved_dois, doi_evidence = _resolve_dois(
+        doi_priorities, hints, fresh, old, now, get, rxiv_gets, aliases)
+    fresh.update(doi_meta)
+    alias_evidence.extend(_confirmed_alias_evidence(
+        doi_evidence, {**(old or {}).get("papers", {}), **fresh}))
+    aliases, alias_evidence, alias_conflicts = _aliases(old, alias_evidence, fresh)
+    canonical_stories = {source: ranking.canonical_gains(rows, aliases) if rows is not None else None
+                         for source, rows in stories.items()}
+    unresolved_dois = {aliases.get(key, key) for key in unresolved_dois}
+    for source in canonical_stories:
+        if canonical_stories[source] is not None:
+            canonical_stories[source] = {key: rows for key, rows in canonical_stories[source].items()
+                                         if key not in unresolved_dois}
 
     provisional, scales = {}, {}
     endpoints = {"hot": (selected["T"], selected["Bhot"]),
@@ -431,10 +700,10 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         hf_rows = ranking.rank(samples, end, base, interiors)
         base_text = _stamp(base)
         stats["short_spans"][name] = sum(row["from"] > base_text for row in hf_rows)
-        by_source = {"hf": {row["id"]: row["total"] - row["before"] for row in hf_rows}}
+        by_source = {"hf": {aliases.get(row["id"], row["id"]): row["total"] - row["before"] for row in hf_rows}}
         for source, field in STORY_SOURCES.items():
-            if stories[source] is not None:
-                by_source[source] = _story_gains(stories[source], histories[source], base, field)
+            if canonical_stories[source] is not None:
+                by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field)
         combined, scales[name] = ranking.combine(by_source)
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
         provisional[name] = [dict(row, hf=detail.get(row["id"])) for row in combined]
@@ -459,12 +728,33 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             if carried:
                 ids.update(row["id"] for row in carried["rows"])
                 retained_ids.update(row["id"] for row in carried["rows"])
-    fresh = _merge_rss(rss_meta)
-    papers, unresolved = _resolve(ids, fresh, old, now, positive_order, get)
+    ids.update(aliases.get(key, key) for key in list(ids))
+    retained_ids.update(aliases.get(key, key) for key in list(retained_ids))
+    arxiv_ids = {key for key in ids if not key.startswith("doi:")}
+    papers, unresolved = _resolve(arxiv_ids, fresh, old, now, positive_order, get)
+    papers.update(doi_meta)
+    unresolved.update(unresolved_dois)
     if old:
         for key in retained_ids:
             if key not in papers and key in old.get("papers", {}):
                 papers[key] = copy.deepcopy(old["papers"][key])
+    for key, paper in papers.items():
+        paper.setdefault("source", "arxiv" if not key.startswith("doi:") else "crossref")
+        paper.setdefault("page", f"https://arxiv.org/abs/{key}" if paper["source"] == "arxiv"
+                         else "https://doi.org/" + key.removeprefix("doi:"))
+        paper.setdefault("pdf", f"https://arxiv.org/pdf/{key}.pdf" if paper["source"] == "arxiv" else None)
+        paper["fields"] = paper_ids.paper_fields(paper.get("subjects", []))
+        paper.setdefault("venue", None)
+        submitted = paper.get("submitted_at")
+        if isinstance(submitted, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", submitted):
+            submitted = submitted + "T00:00:00Z"
+        if isinstance(submitted, str):
+            try:
+                if _parse_stamp(submitted) > now:
+                    submitted = None
+            except ValueError:
+                submitted = None
+        paper["submitted_at"] = submitted
 
     views = {}
     for name, (end, base) in endpoints.items():
@@ -486,7 +776,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             if paper is None:
                 missing += 1
                 continue
-            if not paper.get("subjects"):
+            if paper.get("source", "arxiv") == "arxiv" and not paper.get("subjects"):
                 stats["excluded"] += 1
                 continue
             kept.append(copy.deepcopy(row))
@@ -504,8 +794,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         stats["missing"][name] = missing
 
     # New membership is edition based, never vote based.
-    feeds_out = {key: feeds[key] for key in arxiv.ARCHIVES}
-    new_rows = ranking.new_rows(feeds_out)
+    feeds_out = feeds
+    new_rows = ranking.new_rows(feeds_out, aliases)
     referenced = {row["id"] for name in ("hot", "24h") for row in views[name]["rows"]}
     referenced.update(row["id"] for row in new_rows)
     papers = {key: papers[key] for key in sorted(referenced) if key in papers}
@@ -521,34 +811,35 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         except (OSError, ValueError) as exc:
             LOG.warning("optional code lookup failed: %s", exc)
             for key, paper in papers.items():
-                prior = old.get("papers", {}).get(key, {}) if old else {}
+                prior = _prior_paper(old, key, aliases)
                 paper["code"] = sources.safe_code(prior.get("code"))
     else:
         for key, paper in papers.items():
-            prior = old.get("papers", {}).get(key, {}) if old else {}
+            prior = _prior_paper(old, key, aliases)
             paper["code"] = sources.safe_code(prior.get("code"))
 
     display = {"hn": ("id", "points", "comments"), "bsky": ("post", "engagement")}
     for key, paper in papers.items():
         for source, fields in display.items():
             if stories[source] is not None:
-                best = (stories[source].get(key) or [None])[0]
+                best = (canonical_stories[source].get(key) or [None])[0]
                 # a zero-engagement post (typically an announcement bot) is not worth a link
                 paper[source] = {k: best[k] for k in fields} if best and best[STORY_SOURCES[source]] > 0 else None
             else:
-                paper[source] = (old.get("papers", {}).get(key, {}) if old else {}).get(source)
+                paper[source] = _prior_paper(old, key, aliases).get(source)
     for source, field in STORY_SOURCES.items():
         if stories[source] is not None:
             # shortcut: history rides in the public artifact (~100 KB); split it out if payload matters
             histories[source].append({"at": _stamp(now), "points": {
                 story["id"]: story[field] for entries in stories[source].values() for story in entries}})
     ranked_order = [row["id"] for name in ("hot", "24h") for row in views[name]["rows"] if row["id"] in papers]
-    _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get)
-    _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post)
+    _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get, aliases)
+    _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post, alias_evidence, aliases)
 
-    doc = {"schema": 6, "generated_at": _stamp(now), "source": "archive",
+    doc = {"schema": 7, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
            "weights": dict(ranking.WEIGHTS), "history": histories,
+           "aliases": aliases, "alias_evidence": alias_evidence, "alias_conflicts": alias_conflicts,
            "papers": papers,
            "views": {"hot": views["hot"], "24h": views["24h"],
                      "new": {"feeds": feeds_out, "rows": new_rows}}}
@@ -569,10 +860,93 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     return doc
 
 
-def _read_previous(path, get, now):
-    if path is None:
-        return None
-    text = str(path)
+def split_artifact(doc):
+    """Split a validated internal schema-7 document into a matching (public, state) pair."""
+    validate(doc)
+    canonical_bytes = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    generation = __import__("hashlib").sha256(canonical_bytes).hexdigest()[:32]
+    public_papers, state_papers = {}, {}
+    for key, paper in doc["papers"].items():
+        pub = {k: copy.deepcopy(v) for k, v in paper.items() if k != "checked_at"}
+        or_val = pub.get("openreview")
+        or_day = or_val.pop("checked") if isinstance(or_val, dict) else None
+        s2_val = pub.get("s2")
+        s2_day = s2_val.pop("checked") if isinstance(s2_val, dict) else None
+        public_papers[key] = pub
+        state_papers[key] = {"checked_at": paper["checked_at"], "openreview": or_day, "s2": s2_day}
+    public_doc = {
+        "schema": 7,
+        "generation": generation,
+        "generated_at": doc["generated_at"],
+        "source": doc["source"],
+        "hot_hours": doc["hot_hours"],
+        "weights": copy.deepcopy(doc["weights"]),
+        "aliases": copy.deepcopy(doc["aliases"]),
+        "papers": public_papers,
+        "views": copy.deepcopy(doc["views"]),
+    }
+    state_doc = {
+        "schema": 7,
+        "generation": generation,
+        "generated_at": doc["generated_at"],
+        "code_checked_at": doc["code_checked_at"],
+        "history": copy.deepcopy(doc["history"]),
+        "alias_evidence": copy.deepcopy(doc["alias_evidence"]),
+        "alias_conflicts": copy.deepcopy(doc["alias_conflicts"]),
+        "papers": state_papers,
+    }
+    validate_pair(public_doc, state_doc)
+    return public_doc, state_doc
+
+
+def rehydrate(public_doc, state_doc=None):
+    """Rehydrate a public schema-7 document (and optional matching state) into internal schema 7."""
+    validate_public(public_doc)
+    if state_doc is not None:
+        validate_pair(public_doc, state_doc)
+    papers = {}
+    state_papers = state_doc["papers"] if state_doc is not None else {}
+    for key, paper in public_doc["papers"].items():
+        merged = copy.deepcopy(paper)
+        sp = state_papers.get(key)
+        merged["checked_at"] = sp["checked_at"] if sp else "1970-01-01T00:00:00Z"
+        if merged["openreview"] is not None:
+            merged["openreview"]["checked"] = sp["openreview"] if sp else "1970-01-01"
+        if merged["s2"] is not None:
+            merged["s2"]["checked"] = sp["s2"] if sp else "1970-01-01"
+        papers[key] = merged
+    internal = {
+        "schema": 7,
+        "generated_at": public_doc["generated_at"],
+        "source": public_doc["source"],
+        "hot_hours": public_doc["hot_hours"],
+        "code_checked_at": state_doc["code_checked_at"] if state_doc is not None else None,
+        "weights": copy.deepcopy(public_doc["weights"]),
+        "history": copy.deepcopy(state_doc["history"]) if state_doc is not None else {"hn": [], "bsky": []},
+        "aliases": copy.deepcopy(public_doc["aliases"]),
+        "alias_evidence": copy.deepcopy(state_doc["alias_evidence"]) if state_doc is not None else [],
+        "alias_conflicts": copy.deepcopy(state_doc["alias_conflicts"]) if state_doc is not None else [],
+        "papers": papers,
+        "views": copy.deepcopy(public_doc["views"]),
+    }
+    validate(internal)
+    return internal
+
+
+def _default_state_path(path_or_url):
+    text = str(path_or_url)
+    if text.startswith("https://"):
+        parts = urlsplit(text)
+        base, _, name = parts.path.rpartition("/")
+        state_name = "state.json" if name == "data.json" else (name.removesuffix(".json") + ".state.json")
+        return urlunsplit((parts.scheme, parts.netloc, f"{base}/{state_name}", parts.query, parts.fragment))
+    p = Path(path_or_url)
+    state_name = "state.json" if p.name == "data.json" else (p.stem + ".state.json")
+    return p.with_name(state_name)
+
+
+def _read_json_source(path_or_url, get, now, label):
+    text = str(path_or_url)
     if text.startswith("https://"):
         parts = urlsplit(text)
         query = parts.query + ("&" if parts.query else "") + urlencode({"_": int(now.timestamp())})
@@ -581,21 +955,31 @@ def _read_previous(path, get, now):
         if status == 404:
             return None
         if status != 200:
-            raise ValueError(f"previous artifact returned HTTP {status}")
+            raise ValueError(f"{label} returned HTTP {status}")
         if len(body) > MAX_ARTIFACT:
-            raise ValueError("previous artifact exceeds size limit")
+            raise ValueError(f"{label} exceeds size limit")
         try:
-            value = json.loads(body.decode("utf-8"))
+            return json.loads(body.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("invalid previous artifact") from exc
-    else:
-        raw = Path(path).read_bytes()
-        if len(raw) > MAX_ARTIFACT:
-            raise ValueError("previous artifact exceeds size limit")
-        try:
-            value = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("invalid previous artifact") from exc
+            raise ValueError(f"invalid {label}") from exc
+    p = Path(path_or_url)
+    if not p.exists():
+        return None
+    raw = p.read_bytes()
+    if len(raw) > MAX_ARTIFACT:
+        raise ValueError(f"{label} exceeds size limit")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid {label}") from exc
+
+
+def _read_previous(path, get, now, state_path=None):
+    if path is None:
+        return None
+    value = _read_json_source(path, get, now, "previous artifact")
+    if value is None:
+        return None
     if isinstance(value, dict) and value.get("schema") == 5 and isinstance(value.get("papers"), dict):
         # schema 6 only adds Semantic Scholar context; upgrade in place to keep HN/Bluesky history
         for paper in value["papers"].values():
@@ -606,16 +990,38 @@ def _read_previous(path, get, now):
         # older schemas lack all-archive feeds (1), HN (2), weighted rows (3) or Bluesky/OpenReview (4)
         LOG.warning("previous artifact uses retired schema %s; starting cold", value["schema"])
         return None
-    validate(value)
+    if isinstance(value, dict) and value.get("schema") == 6:
+        value = upgrade_legacy(value)
+    if isinstance(value, dict) and value.get("schema") == 7 and "generation" in value and "history" not in value:
+        validate_public(value)
+        resolved_state = state_path or _default_state_path(path)
+        state_doc = None
+        try:
+            candidate = _read_json_source(resolved_state, get, now, "previous companion state")
+            if candidate is None:
+                LOG.warning("companion state missing; carrying public artifact without build state")
+            else:
+                validate_pair(value, candidate)
+                state_doc = candidate
+        except (OSError, ValueError) as exc:
+            LOG.warning("companion state unavailable or mismatched (%s); carrying public artifact without build state", exc)
+        value = rehydrate(value, state_doc)
+    else:
+        validate(value)
     if _parse_stamp(value["generated_at"]) > now:
         raise ValueError("previous artifact is from the future")
     return value
 
 
-def _atomic_write(path, doc):
+def _serialize_json(doc):
     payload = (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
     if len(payload) > MAX_ARTIFACT:
         raise ValueError("output exceeds 16 MiB")
+    return payload
+
+
+def _atomic_write(path, doc):
+    payload = _serialize_json(doc)
     validate(doc)
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -636,6 +1042,49 @@ def _atomic_write(path, doc):
             except FileNotFoundError: pass
 
 
+def _atomic_write_pair(out_path, state_path, public_doc, state_doc):
+    pub_payload = _serialize_json(public_doc)
+    state_payload = _serialize_json(state_doc)
+    validate_pair(public_doc, state_doc)
+    out_dest = Path(out_path)
+    state_dest = Path(state_path)
+    out_dest.parent.mkdir(parents=True, exist_ok=True)
+    state_dest.parent.mkdir(parents=True, exist_ok=True)
+    pub_tmp = state_tmp = None
+    prior_out = out_dest.read_bytes() if out_dest.exists() else None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=out_dest.parent, prefix="." + out_dest.name + ".", suffix=".tmp", delete=False) as stream:
+            pub_tmp = Path(stream.name)
+            stream.write(pub_payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        with tempfile.NamedTemporaryFile(mode="wb", dir=state_dest.parent, prefix="." + state_dest.name + ".", suffix=".tmp", delete=False) as stream:
+            state_tmp = Path(stream.name)
+            stream.write(state_payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        pub_check = json.loads(pub_tmp.read_text(encoding="utf-8"))
+        state_check = json.loads(state_tmp.read_text(encoding="utf-8"))
+        validate_pair(pub_check, state_check)
+        os.replace(pub_tmp, out_dest)
+        pub_tmp = None
+        try:
+            os.replace(state_tmp, state_dest)
+            state_tmp = None
+        except BaseException:
+            if prior_out is not None:
+                out_dest.write_bytes(prior_out)
+            else:
+                try: out_dest.unlink()
+                except FileNotFoundError: pass
+            raise
+    finally:
+        for tmp in (pub_tmp, state_tmp):
+            if tmp is not None:
+                try: tmp.unlink()
+                except FileNotFoundError: pass
+
+
 def main(argv=None):
     global _DEFER_BUILD_SUMMARY, _LAST_BUILD_SUMMARY
     parser = argparse.ArgumentParser(prog="python -m scripts.update")
@@ -643,11 +1092,16 @@ def main(argv=None):
     modes.add_argument("--probe", action="store_true")
     modes.add_argument("--check", metavar="FILE")
     modes.add_argument("--out", metavar="FILE")
+    parser.add_argument("--state-out", metavar="FILE")
     parser.add_argument("--prev")
+    parser.add_argument("--prev-state")
+    parser.add_argument("--state", metavar="FILE")
     parser.add_argument("--allow-quiet-start", action="store_true", help="allow a first build while every arXiv feed is quiet")
     args = parser.parse_args(argv)
-    if (args.prev or args.allow_quiet_start) and not args.out:
-        parser.error("--prev and --allow-quiet-start are valid only with --out")
+    if (args.prev or args.prev_state or args.state_out or args.allow_quiet_start) and not args.out:
+        parser.error("--prev, --prev-state, --state-out and --allow-quiet-start are valid only with --out")
+    if args.state and not args.check:
+        parser.error("--state is valid only with --check")
     logging.basicConfig(level=logging.INFO, stream=__import__("sys").stderr,
                         format="%(levelname)s %(message)s")
     now = dt.datetime.now(UTC).replace(microsecond=0)
@@ -662,16 +1116,34 @@ def main(argv=None):
             raw = Path(args.check).read_bytes()
             if len(raw) > MAX_ARTIFACT: raise ValueError("artifact exceeds 16 MiB")
             doc = json.loads(raw.decode("utf-8"))
-            validate(doc)
+            if args.state:
+                state_raw = Path(args.state).read_bytes()
+                if len(state_raw) > MAX_ARTIFACT: raise ValueError("state artifact exceeds 16 MiB")
+                state_doc = json.loads(state_raw.decode("utf-8"))
+                validate_pair(doc, state_doc)
+            elif isinstance(doc, dict) and doc.get("schema") == 7 and "generation" in doc and "history" not in doc:
+                default_state = _default_state_path(args.check)
+                if Path(default_state).exists():
+                    state_raw = Path(default_state).read_bytes()
+                    if len(state_raw) > MAX_ARTIFACT: raise ValueError("state artifact exceeds 16 MiB")
+                    validate_pair(doc, json.loads(state_raw.decode("utf-8")))
+                else:
+                    validate_public(doc)
+            else:
+                validate(doc)
             print("valid")
             return 0
-        previous = _read_previous(args.prev, sources.get, now)
+        previous = _read_previous(args.prev, sources.get, now, state_path=args.prev_state)
         _DEFER_BUILD_SUMMARY = True
         doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS,
                     allow_quiet_start=args.allow_quiet_start, post=sources.post)
-        _atomic_write(args.out, doc)
+        public_doc, state_doc = split_artifact(doc)
+        state_out = args.state_out or _default_state_path(args.out)
+        _atomic_write_pair(args.out, state_out, public_doc, state_doc)
         if _LAST_BUILD_SUMMARY is not None:
             _LAST_BUILD_SUMMARY["written"] = True
+            _LAST_BUILD_SUMMARY["output_bytes"] = len(_serialize_json(public_doc))
+            _LAST_BUILD_SUMMARY["gzip_bytes"] = len(gzip.compress(_serialize_json(public_doc), mtime=0))
             _log_build_summary(_LAST_BUILD_SUMMARY)
         _DEFER_BUILD_SUMMARY = False
         return 0

@@ -22,15 +22,17 @@ HN = "https://hn.algolia.com/api/v1/search_by_date"
 BSKY = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
 OPENREVIEW = "https://api2.openreview.net/notes/search"
 DID = "did:plc:" + "a" * 24
+ATTENTION_DOMAINS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "doi.org", "nature.com", "science.org",
+                     "pnas.org", "cell.com")
 
 
 def bsky_post(rkey, hours_ago, likes, links=(), card=None, media=None):
-    record = {"facets": [{"features": [{"$type": "app.bsky.richtext.facet#link", "uri": u}]} for u in links]}
+    at = (NOW - dt.timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    record = {"createdAt": at, "facets": [{"features": [{"$type": "app.bsky.richtext.facet#link", "uri": u}]} for u in links]}
     if card:
         record["embed"] = {"$type": "app.bsky.embed.external", "external": {"uri": card}}
     if media:
         record["embed"] = {"$type": "app.bsky.embed.recordWithMedia", "media": {"external": {"uri": media}}}
-    at = (NOW - dt.timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     return {"uri": f"at://{DID}/app.bsky.feed.post/{rkey}", "indexedAt": at, "record": record,
             "likeCount": likes, "repostCount": likes // 3, "quoteCount": 0}
 
@@ -163,17 +165,33 @@ def fake_get(url):
                 {"arxiv_id": B, "github": "https://github.com.invalid/b/evil"}]
     elif url.startswith(RSS) and url[len(RSS):] in ARCHIVES:
         data = {"cs": CS, "stat": ML}.get(url[len(RSS):], QUIET)
+    elif url.startswith("https://api.biorxiv.org/details/"):
+        path = urlsplit(url).path.strip("/").split("/")
+        if len(path) != 5 or path[0] != "details" or path[1] not in ("biorxiv", "medrxiv") or path[4] != "0":
+            raise AssertionError("Unexpected Rxiv request " + url)
+        try:
+            start, end = dt.date.fromisoformat(path[2]), dt.date.fromisoformat(path[3])
+        except ValueError as exc:
+            raise AssertionError("Invalid Rxiv date range " + url) from exc
+        if end - start != dt.timedelta(days=1):
+            raise AssertionError("Unexpected Rxiv date range " + url)
+        data = {"messages": [{"status": "ok", "count": 0, "cursor": 0}], "collection": []}
     elif url.startswith(HN + "?"):
         query = parse_qs(urlsplit(url).query)
         window = query["numericFilters"][0].removeprefix("created_at_i>")
-        if not window.isdigit() or query["tags"] != ["story"] or query["restrictSearchableAttributes"] != ["url"]:
+        if (not window.isdigit() or query["tags"] != ["story"] or query["restrictSearchableAttributes"] != ["url"]
+                or query.get("query", [None])[0] not in ATTENTION_DOMAINS):
             raise AssertionError(url)
-        data = {"hits": HN_HITS}
+        data = {"hits": HN_HITS if query["query"] == ["arxiv.org"] else []}
     elif url.startswith(BSKY + "?"):
         query = parse_qs(urlsplit(url).query)
-        if query["q"] != ["domain:arxiv.org"] or "cursor" in query:
+        domain = query.get("q", [""])[0].removeprefix("domain:")
+        if domain not in ATTENTION_DOMAINS or "cursor" in query:
             raise AssertionError(url)
-        data = {"posts": BSKY_LATEST if query["sort"] == ["latest"] else BSKY_TOP}
+        if query.get("sort") not in (["latest"], ["top"]) or query.get("limit") != ["100"]:
+            raise AssertionError(url)
+        data = {"posts": (BSKY_LATEST if query["sort"] == ["latest"] else BSKY_TOP)
+                if domain == "arxiv.org" else []}
     elif url.startswith(OPENREVIEW + "?"):
         query = parse_qs(urlsplit(url).query)
         data = {"notes": openreview_notes(query["term"][0].strip('"')), "count": 0}
@@ -195,7 +213,7 @@ class Contract(unittest.TestCase):
         doc = EXPECTED
         self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertEqual(set(doc["papers"]), {A, B, C, E, F, H})
-        self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES)
+        self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES + ("biorxiv", "medrxiv"))
         self.assertEqual(doc["papers"][A]["hn"], {"id": "9001", "points": 42, "comments": 17})
         self.assertEqual(doc["papers"][B]["hn"], {"id": "9003", "points": 3, "comments": 1})
         self.assertEqual(doc["papers"][E]["hn"], {"id": "9007", "points": 25, "comments": 3})

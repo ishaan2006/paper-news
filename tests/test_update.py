@@ -120,6 +120,8 @@ class UpdateIntegrationTests(unittest.TestCase):
                     return 200, {}, b'{"posts": []}'
                 if url.startswith(OPENREVIEW + "?"):
                     return fake_get(url)
+                if url.startswith("https://api.biorxiv.org/details/"):
+                    return fake_get(url)
                 if url == META:
                     return fake_get(url)
                 raise AssertionError(f"Unexpected GET {url}")
@@ -424,14 +426,22 @@ class UpdateIntegrationTests(unittest.TestCase):
         from scripts.update import _read_previous
         legacy = copy.deepcopy(EXPECTED)
         legacy["schema"] = 5
+        for key in ("aliases", "alias_evidence", "alias_conflicts"):
+            legacy.pop(key, None)
+        for server in ("biorxiv", "medrxiv"):
+            legacy["views"]["new"]["feeds"].pop(server, None)
         for paper in legacy["papers"].values():
             del paper["s2"]
+            for key in ("source", "page", "pdf", "fields", "venue"):
+                paper.pop(key, None)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data.json"
             path.write_text(json.dumps(legacy))
             upgraded = _read_previous(path, fake_get, NOW)
-        self.assertEqual(upgraded["schema"], 6)
+        self.assertEqual(upgraded["schema"], 7)
         self.assertEqual(upgraded["history"], EXPECTED["history"])
+        self.assertEqual(upgraded["aliases"], {})
+        self.assertEqual(upgraded["views"]["new"]["feeds"]["biorxiv"]["status"], "unavailable")
         self.assertTrue(all(p["s2"] is None for p in upgraded["papers"].values()))
 
     def test_openreview_is_checked_once_per_day_and_capped(self):
@@ -480,27 +490,205 @@ class UpdateIntegrationTests(unittest.TestCase):
             corrupt.write_text("{bad json", encoding="utf-8")
             self.assertEqual(update.main(["--check", str(corrupt)]), 1)
 
+            pub_doc, state_doc = update.split_artifact(EXPECTED)
+            pub_file = root / "pair.json"
+            state_file = root / "pair.state.json"
+            pub_file.write_text(json.dumps(pub_doc), encoding="utf-8")
+            state_file.write_text(json.dumps(state_doc), encoding="utf-8")
+            self.assertEqual(update.main(["--check", str(pub_file), "--state", str(state_file)]), 0)
+            self.assertEqual(update.main(["--check", str(pub_file)]), 0)
+            bad_state = copy.deepcopy(state_doc)
+            bad_state["generation"] = "0" * 32
+            bad_state_file = root / "bad.state.json"
+            bad_state_file.write_text(json.dumps(bad_state), encoding="utf-8")
+            self.assertEqual(update.main(["--check", str(pub_file), "--state", str(bad_state_file)]), 1)
+
             output = root / "data.json"
+            state_out = root / "state.json"
             original = b"keep these exact bytes\x00\n"
+            original_state = b"keep state bytes\x00\n"
             output.write_bytes(original)
-            with patch.object(update, "build", return_value=EXPECTED), patch.object(update.os, "replace", side_effect=OSError("simulated interrupted replace")):
+            state_out.write_bytes(original_state)
+            with patch.object(update, "build", return_value=EXPECTED), \
+                    patch.object(update.os, "replace", side_effect=OSError("simulated interrupted replace")):
                 self.assertEqual(update.main(["--out", str(output)]), 1)
             self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(state_out.read_bytes(), original_state)
             self.assertEqual(list(root.glob(".data.json.*")), [])
+            self.assertEqual(list(root.glob(".state.json.*")), [])
+
+            real_replace = update.os.replace
+            calls = []
+            def fail_second_replace(src, dst):
+                calls.append((src, dst))
+                if len(calls) == 2:
+                    raise OSError("simulated second replace failure")
+                return real_replace(src, dst)
+
+            with patch.object(update, "build", return_value=EXPECTED), \
+                    patch.object(update.os, "replace", side_effect=fail_second_replace):
+                self.assertEqual(update.main(["--out", str(output)]), 1)
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(state_out.read_bytes(), original_state)
+            self.assertEqual(list(root.glob(".data.json.*")), [])
+            self.assertEqual(list(root.glob(".state.json.*")), [])
+
+            # Also verify rollback unlinks newly created data.json when there was no prior file.
+            output.unlink()
+            state_out.unlink()
+            calls.clear()
+            with patch.object(update, "build", return_value=EXPECTED), \
+                    patch.object(update.os, "replace", side_effect=fail_second_replace):
+                self.assertEqual(update.main(["--out", str(output)]), 1)
+            self.assertFalse(output.exists())
+            self.assertFalse(state_out.exists())
+            self.assertEqual(list(root.glob(".data.json.*")), [])
+            self.assertEqual(list(root.glob(".state.json.*")), [])
 
     def test_cli_write_produces_valid_compact_document(self):
         from scripts import update
         with tempfile.TemporaryDirectory() as td, patch("scripts.sources.get", side_effect=fake_get), \
                 patch("scripts.sources.post", side_effect=fake_post):
             output = Path(td) / "data.json"
-            class FrozenDateTime(dt.datetime):
+            state_output = Path(td) / "state.json"
+            real_datetime = dt.datetime
+            class FrozenDateTime(real_datetime):
                 @classmethod
                 def now(cls, tz=None):
-                    return NOW if tz is None else NOW.astimezone(tz)
+                    base = NOW if tz is None else NOW.astimezone(tz)
+                    return cls(base.year, base.month, base.day, base.hour, base.minute, base.second, base.microsecond, base.tzinfo)
+                def astimezone(self, tz=None):
+                    base = super().astimezone(tz)
+                    return type(self)(base.year, base.month, base.day, base.hour, base.minute, base.second, base.microsecond, base.tzinfo)
+                def replace(self, *args, **kwargs):
+                    base = super().replace(*args, **kwargs)
+                    return type(self)(base.year, base.month, base.day, base.hour, base.minute, base.second, base.microsecond, base.tzinfo)
             with patch.object(update.dt, "datetime", FrozenDateTime):
                 self.assertEqual(update.main(["--out", str(output)]), 0)
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), EXPECTED)
+            expected_pub, expected_state = update.split_artifact(EXPECTED)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), expected_pub)
+            self.assertEqual(json.loads(state_output.read_text(encoding="utf-8")), expected_state)
             self.assertTrue(output.read_bytes().endswith(b"\n"))
+            self.assertTrue(state_output.read_bytes().endswith(b"\n"))
+            self.assertEqual(update.main(["--check", str(output), "--state", str(state_output)]), 0)
+            self.assertEqual(update.rehydrate(expected_pub, expected_state), EXPECTED)
+
+    def test_schema_6_migration_preserves_gains_and_order(self):
+        from scripts import update
+        schema_6 = copy.deepcopy(EXPECTED)
+        schema_6["schema"] = 6
+        for key in ("aliases", "alias_evidence", "alias_conflicts"):
+            schema_6.pop(key, None)
+        for server in ("biorxiv", "medrxiv"):
+            schema_6["views"]["new"]["feeds"].pop(server, None)
+        for paper in schema_6["papers"].values():
+            for key in ("source", "page", "pdf", "fields", "venue"):
+                paper.pop(key, None)
+
+        with tempfile.TemporaryDirectory() as td:
+            prev_path = Path(td) / "prev6.json"
+            prev_path.write_text(json.dumps(schema_6), encoding="utf-8")
+            migrated = update._read_previous(prev_path, fake_get, NOW)
+
+        carried = _build(migrated, _fail_prefixes(COMMITS), NOW + dt.timedelta(hours=4))
+        for name in ("hot", "24h"):
+            self.assertEqual(carried["views"][name]["rows"], EXPECTED["views"][name]["rows"])
+            self.assertEqual(carried["views"][name]["scales"], EXPECTED["views"][name]["scales"])
+            self.assertEqual(carried["views"][name]["status"], "carried")
+        self.assertEqual(carried["views"]["new"]["rows"], EXPECTED["views"]["new"]["rows"])
+
+        # Migrated HN history is preserved so live scoring measures only new delta (+10), not full points.
+        later = NOW + dt.timedelta(hours=6)
+        boosted_hits = [dict(hit) for hit in HN_HITS]
+        for hit in boosted_hits:
+            if hit["objectID"] == "9001":
+                hit["points"] += 10
+        from test_contract import HOURS, SHA, counters, stamp
+        def shifted_get(url):
+            if url == COMMITS:
+                rows = [{"id": SHA[h], "date": stamp(h - 6), "title": "Upload data.json with huggingface_hub"}
+                        for h in HOURS]
+                return 200, {}, json.dumps(rows).encode()
+            if url == COMMITS + "?cursor=second":
+                return 200, {}, b"[]"
+            if url.startswith(HN + "?"):
+                from urllib.parse import parse_qs, urlsplit
+                query = parse_qs(urlsplit(url).query).get("query", [None])[0]
+                return 200, {}, json.dumps({"hits": boosted_hits if query == "arxiv.org" else []}).encode()
+            if url.startswith(BSKY + "?"):
+                return 200, {}, b'{"posts": []}'
+            return fake_get(url)
+
+        live = _build(migrated, shifted_get, later)
+        hot_by_id = {row["id"]: row for row in live["views"]["hot"]["rows"]}
+        self.assertEqual(hot_by_id["2612.00001"]["gains"]["hn"], 10)
+        self.assertEqual([r["id"] for r in live["views"]["hot"]["rows"]],
+                         ["2612.00001", "2612.00008", "2612.00003", "2612.00002"])
+
+    def test_missing_or_mismatched_companion_state_carries_without_manufacturing_gains(self):
+        from scripts import update
+        from test_contract import ENTRIES, HOURS, SHA, stamp
+        pub_doc, state_doc = update.split_artifact(EXPECTED)
+        later = NOW + dt.timedelta(hours=6)
+
+        all_entries = dict(ENTRIES, **{
+            "2612.00001": ("Index &amp; Search", "Ada Reed, Sam Xu", "cs.IR", 1, "2026-12-11T00:00:00Z"),
+            "2612.00005": ("Untallied &lt;paper&gt;", "Eve Roy", "cs.PL", 1, "2026-12-11T00:00:00Z"),
+            "2612.00006": ("Across Fields", "Fatima Kim", "stat.ML", 1, "2026-12-11T00:00:00Z"),
+        })
+
+        def atom_all(ids):
+            body = ""
+            for key in reversed(ids):
+                title, author, subject, version, submitted = all_entries[key]
+                body += (f'<entry><id>http://arxiv.org/abs/{key}v{version}</id>'
+                         f'<published>{submitted}</published><title>{title}</title>'
+                         f'<author><name>{author}</name></author><category term="{subject}"/></entry>')
+            return '<feed xmlns="http://www.w3.org/2005/Atom">' + body + '</feed>'
+
+        def shifted_get(url):
+            if url == COMMITS:
+                rows = [{"id": SHA[h], "date": stamp(h - 6), "title": "Upload data.json with huggingface_hub"}
+                        for h in HOURS]
+                return 200, {}, json.dumps(rows).encode()
+            if url == COMMITS + "?cursor=second":
+                return 200, {}, b"[]"
+            if url.startswith(ATOM + "?"):
+                from urllib.parse import parse_qs, urlsplit
+                ids = parse_qs(urlsplit(url).query)["id_list"][0].split(",")
+                return 200, {}, atom_all([i for i in ids if i in all_entries]).encode()
+            if url.startswith(BSKY + "?"):
+                return 200, {}, b'{"posts": []}'
+            return fake_get(url)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pub_path = root / "data.json"
+            state_path = root / "state.json"
+            pub_path.write_text(json.dumps(pub_doc), encoding="utf-8")
+
+            # Missing companion state: carries views on feed/history outage and never invents HN gains for old stories.
+            no_state_prev = update._read_previous(pub_path, fake_get, NOW)
+            self.assertEqual(no_state_prev["history"], {"hn": [], "bsky": []})
+            carried = _build(no_state_prev, _fail_prefixes(COMMITS, ATOM), NOW + dt.timedelta(hours=4))
+            for name in ("hot", "24h"):
+                self.assertEqual(carried["views"][name], _status_view(EXPECTED["views"][name]))
+
+            live_no_state = _build(no_state_prev, shifted_get, later)
+            self.assertEqual(live_no_state["views"]["hot"]["status"], "ok")
+            hot_rows = {row["id"]: row for row in live_no_state["views"]["hot"]["rows"]}
+            self.assertNotIn("hn", hot_rows["2612.00001"]["gains"])
+
+            # Mismatched companion state generation: falls back cleanly without using mismatched history.
+            bad_state = copy.deepcopy(state_doc)
+            bad_state["generation"] = "f" * 32
+            state_path.write_text(json.dumps(bad_state), encoding="utf-8")
+            mismatched_prev = update._read_previous(pub_path, fake_get, NOW)
+            self.assertEqual(mismatched_prev["history"], {"hn": [], "bsky": []})
+            live_mismatched = _build(mismatched_prev, shifted_get, later)
+            self.assertEqual(live_mismatched["views"]["hot"]["status"], "ok")
+            hot_rows_mismatched = {row["id"]: row for row in live_mismatched["views"]["hot"]["rows"]}
+            self.assertNotIn("hn", hot_rows_mismatched["2612.00001"]["gains"])
 
 
 if __name__ == "__main__":
