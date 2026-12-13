@@ -825,6 +825,17 @@ assert.strictEqual(tex('<b>plain</b>'), '<b>plain</b>');
 const newLi = ui.paperRow(arxivId, { id: arxivId, date: '2026-12-11', kind: 'new' }, 'new', 1, { view: 'new', subject: '', page: 1 });
 const newStats = newLi.children[1].children.find(c => c.className === 'paper-stats');
 assert.ok(textOf(newStats).includes('Announced 11 Dec 2026 · PDF · arXiv'), `Unexpected new stats: ${textOf(newStats)}`);
+
+// Author math renders, and truncation never splits a $...$ span into raw TeX
+const prefix = 'X'.repeat(110) + ', The ';
+fixture.papers[arxivId].authors = prefix + '$A^2$ Collaboration, B. Person';
+const authLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '', page: 1 });
+const find = (n, pred) => !n ? null : pred(n) ? n : (n.children || []).map(c => find(c, pred)).find(Boolean) || null;
+const shortSpan = find(authLi, n => n.className === 'authors');
+const fullSpan = find(authLi, n => n.className === 'authors hidden');
+assert.strictEqual(textOf(shortSpan), prefix + '…');
+assert.ok(find(fullSpan, n => n.tagName === 'sup'), 'full author list should render $A^2$');
+assert.ok(!textOf(fullSpan).includes('$'), textOf(fullSpan));
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
