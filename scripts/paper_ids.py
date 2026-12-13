@@ -117,6 +117,7 @@ _FIELD_MAP = {
     "pharmacology-and-therapeutics": "medicine", "primary-care-research": "medicine",
     "psychiatry-and-clinical-psychology": "medicine",
     "public-and-global-health": "medicine", "radiology-and-imaging": "medicine",
+    "public-health-environmental-and-occupational-health": "medicine",
     "rehabilitation-medicine-and-physical-therapy": "medicine",
     "respiratory-medicine": "medicine", "rheumatology": "medicine",
     "sexual-and-reproductive-health": "medicine", "sports-medicine": "medicine",

@@ -161,6 +161,7 @@ class UiRegressionTests(unittest.TestCase):
         hook = (
             "globalThis.__ui = { validPaper, validDoc, parseHash, validId, safeHttps, "
             "savedValid, hydrateSaved, sourceName, pageUrl, pdfUrl, inSubject, readSaved, "
+            "toggleSave, activeViews, active, "
             "setDoc: d => { doc = d; }, getSaved: () => saved, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -295,6 +296,121 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
   'doi:10.1234/journal.not-classified.2026.12.13',
   '2612.00009',
 ]);
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_inline_svg_favicon_and_immediate_saved_nav_update(self):
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        head_match = re.search(r"<head>([\s\S]*?)</head>", html, re.IGNORECASE)
+        self.assertIsNotNone(head_match)
+        head = head_match.group(1)
+        icon_match = re.search(
+            r'<link\b[^>]*rel=["\']icon["\'][^>]*href=["\'](data:image/svg\+xml,[^"\']+)["\']',
+            head,
+            re.IGNORECASE,
+        )
+        self.assertIsNotNone(icon_match, "Expected inline data:image/svg+xml favicon link in <head>")
+        self.assertIn("%23ff6600", icon_match.group(1).lower())
+        self.assertIn(">P<", icon_match.group(1).replace("%3E", ">").replace("%3C", "<").replace("%3e", ">").replace("%3c", "<"))
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { toggleSave, activeViews, active, "
+            "setDoc: d => { doc = d; }, getSaved: () => saved, setSaved: s => { saved = s; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema7_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+const makeEl = tag => {
+  const attrs = {};
+  const node = {
+    tagName: tag,
+    textContent: '',
+    href: '',
+    children: [],
+    classList: { add() {}, toggle() {} },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? 'false'; },
+    addEventListener() {},
+    append(...items) { node.children.push(...items); },
+    replaceChildren(...items) { node.children = [...items]; },
+    focus() {},
+  };
+  return node;
+};
+const elements = new Map([
+  ['#views', makeEl('nav')],
+  ['#subjects', makeEl('nav')],
+  ['#results', makeEl('ol')],
+  ['#controls', makeEl('div')],
+  ['#notice', makeEl('div')],
+  ['#intro', makeEl('p')],
+  ['#stamp', makeEl('span')],
+  ['#results-heading', makeEl('h1')],
+  ['#brand', makeEl('a')],
+]);
+globalThis.window = { scrollY: 0, innerHeight: 800, addEventListener() {} };
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  querySelector: sel => elements.get(sel) || makeEl('div'),
+  createElement: tag => makeEl(tag),
+  createTextNode: text => ({ textContent: String(text) }),
+  addEventListener() {},
+};
+globalThis.location = { hash: '#hot' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+ui.setDoc(fixture);
+ui.setSaved([]);
+const viewsNav = elements.get('#views');
+const paperId = '2612.00001';
+const paper = fixture.papers[paperId];
+
+for (const viewHash of ['#hot', '#24h', '#new']) {
+  globalThis.location.hash = viewHash;
+  ui.activeViews(ui.active());
+  assert.ok(viewsNav.children.some(a => a.textContent === 'Saved (0)'), `${viewHash} initial Saved (0)`);
+  const btn = makeEl('button');
+  ui.toggleSave(paperId, paper, btn);
+  assert.strictEqual(btn.textContent, 'Saved');
+  assert.strictEqual(btn.getAttribute('aria-pressed'), 'true');
+  assert.ok(viewsNav.children.some(a => a.textContent === 'Saved (1)'), `${viewHash} immediate Saved (1)`);
+  ui.toggleSave(paperId, paper, btn);
+  assert.strictEqual(btn.textContent, 'Save');
+  assert.strictEqual(btn.getAttribute('aria-pressed'), 'false');
+  assert.ok(viewsNav.children.some(a => a.textContent === 'Saved (0)'), `${viewHash} immediate Saved (0)`);
+}
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)

@@ -191,6 +191,78 @@ class OptionalSourceTests(unittest.TestCase):
         for url in ("https://example.com/abs/2612.00001", "https://arxiv.org/list/cs/new", None, "arxiv.org/abs/2612.00001"):
             self.assertIsNone(_arxiv_url_key(url), url)
 
+    def test_openalex_subjects_batches_validates_and_maps_topics(self):
+        from urllib.parse import parse_qs, urlsplit
+        keys = [f"doi:10.5555/paper{i:02d}" for i in range(55)]
+        seen_urls = []
+
+        def get(url):
+            seen_urls.append(url)
+            parts = urlsplit(url)
+            self.assertEqual(parts.scheme + "://" + parts.netloc + parts.path, sources.OPENALEX_URL)
+            qs = parse_qs(parts.query)
+            self.assertEqual(qs["per-page"], ["50"])
+            self.assertEqual(qs["select"], ["doi,primary_topic"])
+            batch_dois = qs["filter"][0].removeprefix("doi:").split("|")
+            if len(seen_urls) == 1:
+                self.assertEqual(len(batch_dois), 50)
+                results = [
+                    {
+                        "doi": "https://doi.org/10.5555/PAPER00",
+                        "primary_topic": {
+                            "field": {"display_name": "Medicine"},
+                            "subfield": {"display_name": "Public Health,  Environmental and Occupational Health"},
+                        },
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/paper01",
+                        "primary_topic": {
+                            "field": {"display_name": "Biology"},
+                            "subfield": {"display_name": "Biology"},
+                        },
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/unrequested",
+                        "primary_topic": {"field": {"display_name": "Physics"}},
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/paper02",
+                        "primary_topic": None,
+                    },
+                ]
+            else:
+                self.assertEqual(len(batch_dois), 5)
+                results = [{
+                    "doi": "https://doi.org/10.5555/paper54",
+                    "primary_topic": {"field": {"display_name": "Computer Science"}},
+                }]
+            return 200, {}, json.dumps({"results": results}).encode()
+
+        self.assertEqual(sources.fetch_openalex_subjects(get, []), {})
+        self.assertEqual(seen_urls, [])
+
+        found = sources.fetch_openalex_subjects(get, keys + [keys[0]])
+        self.assertEqual(len(seen_urls), 2)
+        self.assertEqual(found, {
+            "doi:10.5555/paper00": [
+                "crossref:Medicine",
+                "crossref:Public Health, Environmental and Occupational Health",
+            ],
+            "doi:10.5555/paper01": ["crossref:Biology"],
+            "doi:10.5555/paper02": [],
+            "doi:10.5555/paper54": ["crossref:Computer Science"],
+        })
+        self.assertNotIn("doi:10.5555/unrequested", found)
+
+        for bad in (["2612.00001"], ["doi:10.5555/UPPER"], ["doi:not-a-doi"]):
+            with self.assertRaises(ValueError):
+                sources.fetch_openalex_subjects(get, bad)
+
+        with self.assertRaises(OSError):
+            sources.fetch_openalex_subjects(lambda _url: (500, {}, b""), ["doi:10.5555/paper00"])
+        with self.assertRaises(ValueError):
+            sources.fetch_openalex_subjects(lambda _url: (200, {}, b"{}"), ["doi:10.5555/paper00"])
+
 
 if __name__ == "__main__":
     unittest.main()

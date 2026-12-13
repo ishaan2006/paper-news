@@ -445,7 +445,7 @@ def _aliases(old, evidence, papers):
 
 def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
     """Resolve only eligible DOI candidates, in observed-gain order."""
-    result, unresolved, evidence = {}, set(), []
+    result, unresolved, evidence, missing = {}, set(), [], []
     crossref_budget = 30
     for key in sorted(priorities, key=lambda item: (-priorities[item], item)):
         canonical = aliases.get(key, key)
@@ -477,8 +477,20 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
         if paper is not None:
             result[canonical] = paper
             evidence.extend(links)
+            if paper.get("source") == "crossref" and not paper.get("subjects"):
+                missing.append(canonical)
         else:
             unresolved.add(canonical)
+    if missing:
+        try:
+            enriched = sources.fetch_openalex_subjects(get, missing)
+        except (OSError, ValueError) as exc:
+            LOG.warning("optional OpenAlex lookup failed: %s", exc)
+        else:
+            for key, subjects in enriched.items():
+                if key in result:
+                    result[key]["subjects"] = subjects
+                    result[key]["fields"] = paper_ids.paper_fields(subjects)
     return result, unresolved, evidence
 
 
@@ -494,6 +506,8 @@ def _source_class(url):
         return "rxiv"
     if parts.hostname == "api.crossref.org":
         return "crossref"
+    if parts.hostname == "api.openalex.org":
+        return "openalex"
     if "/commits/" in path:
         return "commit_listing"
     if "/daily-papers-stats/resolve/" in path:

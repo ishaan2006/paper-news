@@ -303,6 +303,62 @@ class ExpansionBuildTests(unittest.TestCase):
         self.assertEqual(state_doc["alias_evidence"], doc["alias_evidence"])
         self.assertEqual(public_doc["schema"], 7)
 
+    def test_resolve_dois_openalex_enrichment_and_failure_fallback(self):
+        import json
+        from scripts import sources, update
+        from tests.test_contract import NOW
+
+        empty_doi = "doi:10.5555/empty-subjects"
+        already_doi = "doi:10.5555/has-subjects"
+        cached_doi = "doi:10.5555/cached-empty"
+        base_meta = {
+            "title": "Study", "authors": "A Author", "subjects": [], "version": None,
+            "submitted_at": "2026-12-11T00:00:00Z", "checked_at": update._stamp(NOW),
+            "code": None, "source": "crossref", "page": "https://doi.org/10.5555/x",
+            "pdf": None, "fields": [], "venue": "Journal",
+        }
+        old = {"papers": {cached_doi: dict(base_meta, page="https://doi.org/10.5555/cached-empty")}}
+        priorities = {empty_doi: 10, already_doi: 5, cached_doi: 2}
+
+        def crossref(_get, key, _now):
+            if key == already_doi:
+                return dict(base_meta, subjects=["crossref:Biology"], fields=["biology"]), []
+            return dict(base_meta, page="https://doi.org/" + key[4:]), []
+
+        def openalex_get(url):
+            self.assertEqual(update._source_class(url), "openalex")
+            self.assertIn("10.5555%2Fempty-subjects", url)
+            self.assertNotIn("has-subjects", url)
+            self.assertNotIn("cached-empty", url)
+            return 200, {}, json.dumps({"results": [{
+                "doi": "https://doi.org/10.5555/empty-subjects",
+                "primary_topic": {
+                    "field": {"display_name": "Medicine"},
+                    "subfield": {"display_name": "Public Health, Environmental and Occupational Health"},
+                },
+            }]}).encode()
+
+        with patch.object(sources, "fetch_crossref", side_effect=crossref):
+            resolved, unresolved, _ = _resolve_dois(
+                priorities, {}, {}, old, NOW, openalex_get, {}, {})
+        self.assertEqual(unresolved, set())
+        self.assertEqual(resolved[empty_doi]["subjects"], [
+            "crossref:Medicine",
+            "crossref:Public Health, Environmental and Occupational Health",
+        ])
+        self.assertEqual(resolved[empty_doi]["fields"], ["medicine"])
+        self.assertEqual(resolved[already_doi]["subjects"], ["crossref:Biology"])
+        self.assertEqual(resolved[cached_doi]["subjects"], [])
+
+        with patch.object(sources, "fetch_crossref", side_effect=crossref), \
+             self.assertLogs(update.LOG, level="WARNING") as logs:
+            resolved_fallback, unresolved_fallback, _ = _resolve_dois(
+                {empty_doi: 10}, {}, {}, None, NOW, lambda _url: (503, {}, b""), {}, {})
+        self.assertEqual(unresolved_fallback, set())
+        self.assertEqual(resolved_fallback[empty_doi]["subjects"], [])
+        self.assertEqual(resolved_fallback[empty_doi]["fields"], [])
+        self.assertTrue(any("OpenAlex" in msg for msg in logs.output))
+
 
 if __name__ == "__main__":
     unittest.main()

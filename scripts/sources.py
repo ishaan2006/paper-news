@@ -21,6 +21,7 @@ DAILY_URL = HUB + "/api/daily_papers"
 HN_URL = "https://hn.algolia.com/api/v1/search_by_date"
 BSKY_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
 OPENREVIEW_URL = "https://api2.openreview.net/notes/search"
+OPENALEX_URL = "https://api.openalex.org/works"
 S2_BATCH_URL = ("https://api.semanticscholar.org/graph/v1/paper/batch"
                 "?fields=externalIds,url,citationCount,influentialCitationCount,tldr")
 HEADERS = {"User-Agent": "PaperNews/1.0", "Accept-Encoding": "identity"}
@@ -636,6 +637,52 @@ def fetch_crossref(get, key, now):
                 pair = (key, related) if relation_type == "is-preprint-of" else (related, key)
                 evidence.append(pair)
     return metadata, sorted(set(evidence))
+
+
+def fetch_openalex_subjects(get, keys):
+    """Fetch sorted unique crossref:<name> subjects from OpenAlex primary_topic for canonical doi:... keys."""
+    from scripts.paper_ids import doi_key
+    requested = []
+    seen = set()
+    for key in keys:
+        if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
+            raise ValueError("OpenAlex requires canonical doi:... keys")
+        if key not in seen:
+            seen.add(key)
+            requested.append(key)
+    if not requested:
+        return {}
+    result = {}
+    for start in range(0, len(requested), 50):
+        batch = requested[start:start + 50]
+        batch_set = set(batch)
+        params = urllib.parse.urlencode({
+            "filter": "doi:" + "|".join("https://doi.org/" + key[4:] for key in batch),
+            "per-page": 50,
+            "select": "doi,primary_topic",
+        })
+        data = _fetch_json(get, OPENALEX_URL + "?" + params, LIMITS["daily"])
+        rows = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("OpenAlex response must contain a results array")
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            key = doi_key(row.get("doi"))
+            if key is None or key not in batch_set:
+                continue
+            topic = row.get("primary_topic")
+            subjects = set()
+            if isinstance(topic, dict):
+                for level in ("field", "subfield"):
+                    node = topic.get(level)
+                    name = node.get("display_name") if isinstance(node, dict) else None
+                    if isinstance(name, str):
+                        cleaned = " ".join(name.split())
+                        if cleaned:
+                            subjects.add("crossref:" + cleaned)
+            result[key] = sorted(subjects)
+    return result
 
 
 def daily(get, date):
