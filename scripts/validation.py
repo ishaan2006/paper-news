@@ -1,0 +1,231 @@
+"""Validation for the public Paper News JSON document."""
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timedelta, timezone
+
+_ID = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z", re.ASCII)
+_SUBJECT = re.compile(r"(?:cs\.[A-Z]{2}|stat\.ML)\Z", re.ASCII)
+_STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
+_SAFE_COUNT = 9_007_199_254_740_991
+
+
+def _fail(message: str) -> None:
+    raise ValueError(message)
+
+
+def _keys(value, expected, where):
+    if not isinstance(value, dict) or set(value) != set(expected):
+        _fail(f"{where} must have exactly {sorted(expected)}")
+
+
+def _stamp(value, where, nullable=False):
+    if value is None and nullable:
+        return None
+    if not isinstance(value, str) or not _STAMP.fullmatch(value):
+        _fail(f"{where} must be a UTC timestamp")
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ValueError(f"{where} is impossible") from exc
+
+
+def _day(value, where, nullable=False):
+    if value is None and nullable:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value, re.ASCII):
+        _fail(f"{where} must be a calendar date")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{where} is impossible") from exc
+
+
+def _id(value, where):
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        _fail(f"{where} must be a canonical arXiv ID")
+
+
+def _count(value, where):
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= _SAFE_COUNT:
+        _fail(f"{where} must be a safe nonnegative integer")
+
+
+def _plain(value, where, empty=False):
+    if not isinstance(value, str) or (not empty and not value) or " ".join(value.split()) != value:
+        _fail(f"{where} must be collapsed plain text")
+
+
+def _paper(record, paper_id, generated):
+    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code"), f"papers[{paper_id}]")
+    _plain(record["title"], f"papers[{paper_id}].title")
+    _plain(record["authors"], f"papers[{paper_id}].authors", empty=True)
+    subjects = record["subjects"]
+    if not isinstance(subjects, list) or not subjects:
+        _fail(f"papers[{paper_id}].subjects must be nonempty")
+    for subject in subjects:
+        if not isinstance(subject, str) or not _SUBJECT.fullmatch(subject):
+            _fail(f"papers[{paper_id}].subjects contains an invalid classification")
+    if subjects != sorted(set(subjects)):
+        _fail(f"papers[{paper_id}].subjects must be sorted and unique")
+    version = record["version"]
+    if version is not None and (not isinstance(version, int) or isinstance(version, bool) or version <= 0):
+        _fail(f"papers[{paper_id}].version must be a positive integer or null")
+    submitted = _stamp(record["submitted_at"], f"papers[{paper_id}].submitted_at", nullable=True)
+    checked = _stamp(record["checked_at"], f"papers[{paper_id}].checked_at")
+    if checked > generated or (submitted is not None and submitted > generated):
+        _fail(f"papers[{paper_id}] contains a future timestamp")
+    code = record["code"]
+    if code is not None:
+        if not isinstance(code, str):
+            _fail(f"papers[{paper_id}].code must be a URL or null")
+        # Use the source module's authoritative allowlist and require its canonical form.
+        from scripts.sources import safe_code
+        if safe_code(code) != code:
+            _fail(f"papers[{paper_id}].code is not a canonical safe GitHub URL")
+
+
+def _ranked(view, name, generated, hot_hours, papers):
+    _keys(view, ("status", "as_of", "baseline", "missing", "rows"), f"views.{name}")
+    status = view["status"]
+    if status not in ("ok", "partial", "carried", "unavailable"):
+        _fail(f"views.{name}.status is invalid")
+    missing = view["missing"]
+    if not isinstance(missing, int) or isinstance(missing, bool) or missing < 0:
+        _fail(f"views.{name}.missing must be a nonnegative integer")
+    rows = view["rows"]
+    if not isinstance(rows, list):
+        _fail(f"views.{name}.rows must be an array")
+    as_of = _stamp(view["as_of"], f"views.{name}.as_of", nullable=True)
+    baseline = _stamp(view["baseline"], f"views.{name}.baseline", nullable=True)
+    if status == "unavailable":
+        if as_of is not None or baseline is not None or missing != 0 or rows:
+            _fail(f"views.{name} unavailable status has inconsistent values")
+        return set()
+    if as_of is None or baseline is None or baseline >= as_of:
+        _fail(f"views.{name} requires increasing UTC endpoints")
+    if as_of > generated:
+        _fail(f"views.{name}.as_of is after generated_at")
+    if status == "ok" and missing != 0:
+        _fail(f"views.{name} ok status cannot have missing candidates")
+    if status == "partial" and (missing == 0 or not rows):
+        _fail(f"views.{name} partial status requires rows and missing candidates")
+    if status == "carried" and missing > 0 and not rows:
+        _fail(f"views.{name} carried status cannot lose its prior rows")
+    target = hot_hours if name == "hot" else 24
+    if abs((as_of - baseline) - timedelta(hours=target)) > timedelta(seconds=3600):
+        _fail(f"views.{name} endpoints are outside nominal tolerance")
+
+    seen = set()
+    keys = []
+    for index, row in enumerate(rows):
+        where = f"views.{name}.rows[{index}]"
+        _keys(row, ("id", "from", "before", "total"), where)
+        paper_id = row["id"]
+        _id(paper_id, f"{where}.id")
+        if paper_id in seen:
+            _fail(f"views.{name} contains duplicate IDs")
+        seen.add(paper_id)
+        start = _stamp(row["from"], f"{where}.from")
+        if not baseline <= start < as_of:
+            _fail(f"{where}.from must be within the comparison interval")
+        _count(row["before"], f"{where}.before")
+        _count(row["total"], f"{where}.total")
+        if row["total"] <= row["before"]:
+            _fail(f"{where} must show a positive gain")
+        if paper_id not in papers:
+            _fail(f"{where} has no paper metadata")
+        keys.append((row["before"] - row["total"], row["from"], paper_id))
+    if keys != sorted(keys):
+        _fail(f"views.{name}.rows are not in canonical gain order")
+    return seen
+
+
+def _new(view, generated, papers):
+    _keys(view, ("feeds", "rows"), "views.new")
+    feeds = view["feeds"]
+    _keys(feeds, ("cs", "stat.ML"), "views.new.feeds")
+    for source, feed in feeds.items():
+        where = f"views.new.feeds.{source}"
+        _keys(feed, ("status", "date", "checked_at", "items"), where)
+        status = feed["status"]
+        if status not in ("ok", "quiet", "carried", "unavailable"):
+            _fail(f"{where}.status is invalid")
+        d = _day(feed["date"], f"{where}.date", nullable=True)
+        checked = _stamp(feed["checked_at"], f"{where}.checked_at", nullable=True)
+        items = feed["items"]
+        if not isinstance(items, dict):
+            _fail(f"{where}.items must be an object")
+        if status == "unavailable":
+            if d is not None or checked is not None or items:
+                _fail(f"{where} unavailable status has inconsistent values")
+        else:
+            if checked is None or checked > generated:
+                _fail(f"{where} requires a nonfuture successful check")
+            if status == "ok" and (d is None or not items):
+                _fail(f"{where} ok status requires a dated nonempty edition")
+            if status == "quiet" and ((d is None) != (not items)):
+                _fail(f"{where} quiet status has inconsistent retained contents")
+            if status == "carried" and ((d is None) != (not items)):
+                _fail(f"{where} carried status has inconsistent retained contents")
+        for paper_id, kind in items.items():
+            _id(paper_id, f"{where}.items key")
+            if kind not in ("new", "cross"):
+                _fail(f"{where}.items value must be new or cross")
+            if paper_id not in papers:
+                _fail(f"{where}.items references missing paper metadata")
+            subjects = papers[paper_id]["subjects"]
+            if source == "cs" and not any(subject.startswith("cs.") for subject in subjects):
+                _fail(f"{where} includes a paper without a computer science subject")
+            if source == "stat.ML" and "stat.ML" not in subjects:
+                _fail(f"{where} includes a paper without the stat.ML subject")
+    try:
+        from scripts.ranking import new_rows
+        expected = new_rows(feeds)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("New feed memberships cannot be reconstructed") from exc
+    rows = view["rows"]
+    if not isinstance(rows, list):
+        _fail("views.new.rows must be an array")
+    for index, row in enumerate(rows):
+        where = f"views.new.rows[{index}]"
+        _keys(row, ("id", "date", "kind"), where)
+        _id(row["id"], f"{where}.id")
+        _day(row["date"], f"{where}.date")
+        if row["kind"] not in ("new", "cross"):
+            _fail(f"{where}.kind must be new or cross")
+        if row["id"] not in papers:
+            _fail(f"{where} has no paper metadata")
+    if rows != expected:
+        _fail("views.new.rows do not match canonical feed reconstruction")
+    return {row["id"] for row in rows}
+
+
+def validate(doc) -> None:
+    """Raise ValueError unless *doc* satisfies the complete public schema."""
+    _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "papers", "views"), "document")
+    if type(doc["schema"]) is not int or doc["schema"] != 1:
+        _fail("unknown schema")
+    generated = _stamp(doc["generated_at"], "generated_at")
+    if doc["source"] != "archive":
+        _fail("source must be archive")
+    hot_hours = doc["hot_hours"]
+    if type(hot_hours) is not int or hot_hours not in (6, 12, 24):
+        _fail("hot_hours must be 6, 12 or 24")
+    code_checked = _stamp(doc["code_checked_at"], "code_checked_at", nullable=True)
+    if code_checked is not None and code_checked > generated:
+        _fail("code_checked_at is after generated_at")
+    papers = doc["papers"]
+    if not isinstance(papers, dict):
+        _fail("papers must be an object")
+    for paper_id, record in papers.items():
+        _id(paper_id, "paper key")
+        _paper(record, paper_id, generated)
+    views = doc["views"]
+    _keys(views, ("hot", "24h", "new"), "views")
+    referenced = set()
+    for name in ("hot", "24h"):
+        referenced.update(_ranked(views[name], name, generated, hot_hours, papers))
+    referenced.update(_new(views["new"], generated, papers))
+    if set(papers) != referenced:
+        _fail("papers must equal the union of IDs in all published rows")

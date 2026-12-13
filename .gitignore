@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.work/
+site/data.json
+site/*.tmp
+.DS_Store

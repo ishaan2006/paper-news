@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper News · Hot</title>
+<style>
+:root{font-family:Verdana,Geneva,sans-serif;color:#20201e;background:#fff;color-scheme:light;--ink:#20201e;--soft:#55554e;--line:#e4e4da;--col:#f6f6ef;--gain:#913600;--focus:#164f85}
+*{box-sizing:border-box}body{margin:0;padding:8px 0 32px}
+.page{width:92%;max-width:1120px;margin:auto;background:var(--col);padding:0 20px 20px;overflow-wrap:anywhere}
+.top{margin:0 -20px;padding:6px 20px;background:#ff6600;color:#111}
+.headrow{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;min-height:34px}
+.brand{display:flex;align-items:center;gap:8px;color:#111;text-decoration:none;font-weight:bold;font-size:15px;margin-right:6px}
+.mark{display:grid;place-items:center;width:22px;height:22px;border:2px solid #111;font-size:13px;line-height:1;background:#ff6600}
+.views,.subjects,.footlinks{display:flex;align-items:center;flex-wrap:wrap}
+.views{gap:2px}.views a{color:#111;text-decoration:none;font-size:14px;padding:4px 8px;border-radius:3px}
+.views a:hover{background:rgba(0,0,0,.08)}
+.views a.active{font-weight:bold;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.stamp{margin-left:auto;font-size:12px;color:#1a1a1a}
+.subjects{gap:4px;margin:14px 0 4px;font-size:13px;color:var(--soft)}
+.subjects a{color:var(--soft);text-decoration:none;font-size:13px;padding:4px 10px;border:1px solid transparent;border-radius:999px}
+.subjects a:hover{border-color:#cfcfc4;color:var(--ink)}
+.subjects a.active{color:var(--ink);font-weight:bold;background:#fff;border-color:#cfcfc4;text-decoration:underline;text-underline-offset:3px}
+.subjects label{display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:13px;color:var(--soft)}
+.subjects select{font:inherit;font-size:13px;color:var(--ink);padding:3px 6px;border:1px solid #cfcfc4;border-radius:3px;background:#fff;max-width:100%}
+.intro{margin:6px 0 14px;font-size:12px;color:var(--soft);line-height:1.5}
+h1{font-size:13px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase;color:var(--soft);margin:0 0 4px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h1:focus{outline:none}h1:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.notice{font-size:13px;color:var(--soft);line-height:1.5;margin:6px 0}.notice:empty{display:none}
+.notice button{font:inherit;padding:4px 10px;margin-left:6px}
+.list{padding:0;margin:0;list-style:none}
+.paper{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+.rank{color:#8a8a80;font-size:13px;text-align:right;padding-top:2px;font-variant-numeric:tabular-nums}
+.paper-main{min-width:0}
+.paper-title{font-size:15px;line-height:1.4;font-weight:normal;margin:0 0 3px}
+.paper-title a{color:var(--ink);text-decoration:none}.paper-title a:hover{text-decoration:underline}
+.paper-title a:visited{color:#6b6b62}
+.paper-meta,.paper-stats{margin:2px 0;color:var(--soft);font-size:13px;line-height:1.5}
+.paper-meta .tag{display:inline-block;font-size:11px;line-height:1.6;padding:0 6px;margin:2px 4px 0 0;border:1px solid #d6d6cb;border-radius:3px;color:var(--soft);text-decoration:none;background:#fbfbf7}
+.paper-meta .tag:hover{border-color:#9d9d92;color:var(--ink)}
+.paper-stats strong{color:var(--gain)}
+.paper-stats a{color:var(--soft)}.paper-stats a:hover{color:var(--ink)}
+.paper button,.controls button,.control,button,select{font:inherit}
+.paper-meta button{font-size:12px;padding:0 4px;margin-left:4px;border:0;background:none;color:var(--soft);text-decoration:underline;cursor:pointer}
+.paper .save{font-size:12px;min-width:64px;padding:4px 10px;border:1px solid #c9c9be;background:#fff;color:var(--ink);border-radius:3px;cursor:pointer}
+.paper .save:hover{border-color:#8a8a80}
+.paper .save[aria-pressed=true]{font-weight:bold;background:#fff1e6;border-color:#ff6600}
+.paper details{display:inline}.paper details summary{display:inline;cursor:pointer;color:var(--soft);text-decoration:underline;list-style:none}
+.paper details summary::-webkit-details-marker{display:none}.paper details summary::before{content:"▸ ";text-decoration:none}
+.paper details[open] summary::before{content:"▾ "}
+.paper details p{margin:4px 0 0;font-size:12px}
+a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.controls{display:flex;gap:8px;margin:14px 0 0}
+.controls a,.controls button{font-size:13px;color:var(--ink);padding:6px 12px;border:1px solid #c9c9be;border-radius:3px;background:#fff;text-decoration:none}
+.empty{padding:18px 0;color:var(--soft);font-size:13px}
+.status{min-height:24px}.hidden{display:none!important}.authors{white-space:pre-wrap}
+footer{border-top:1px solid var(--line);margin-top:24px;padding-top:12px;color:var(--soft);font-size:13px;line-height:1.5}
+footer details{margin:6px 0}footer summary{cursor:pointer;color:var(--ink)}footer p{max-width:72ch}
+.footlinks{gap:16px;margin-top:10px}.footlinks a{color:var(--soft)}
+@media(max-width:720px){
+ body{padding:0}.page{width:100%;padding:0 14px 20px}.top{margin:0 -14px;padding:6px 14px}
+ .headrow{gap:4px 8px}.stamp{flex-basis:100%;margin:0;padding:2px 0 4px}
+ .views a,.subjects a,.footlinks a{min-height:44px;display:inline-flex;align-items:center}
+ .subjects select,.save,.controls a,.controls button,.notice button,.paper-meta button{min-height:44px}
+ .paper{grid-template-columns:1.8em minmax(0,1fr);gap:0 8px}
+ .paper .save{grid-column:2;justify-self:start;margin-top:6px;font-size:14px}
+ .paper-title{font-size:16px}
+ .paper details summary{display:inline-flex;align-items:center;min-height:44px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="top">
+  <div class="headrow">
+    <a class="brand" href="#" id="brand"><span class="mark" aria-hidden="true">P</span><span>Paper News</span></a>
+    <nav class="views" aria-label="Paper views" id="views"></nav>
+    <span class="stamp" id="stamp"></span>
+  </div>
+</header>
+<nav class="subjects" aria-label="Filter papers by subject" id="subjects"></nav>
+<p class="intro" id="intro"></p>
+<main>
+  <h1 id="results-heading" tabindex="-1">Papers</h1>
+  <div class="notice" id="notice" role="status" aria-live="polite"></div>
+  <ol class="list" id="results"></ol>
+  <div class="controls" id="controls"></div>
+</main>
+<footer>
+  <details><summary>About</summary><p>Hot measures changes in Hugging Face votes. It favors papers seen by that community. New includes arXiv computer science and statistical machine learning announcements. Inclusion does not imply peer review.</p><p>Vote counts are public aggregate readings. Local saves stay in this browser and are not sent to a server.</p></details>
+  <details><summary>How ranking works</summary><p>Rankings subtract an earlier Hugging Face count from the latest count for each paper. Papers without a usable first reading are skipped. If the earlier reading is newer than the target interval, the displayed gain uses that partial span. The target interval is about six hours; vote data can be delayed by source updates and scheduled refreshes.</p></details>
+  <nav class="footlinks" aria-label="More information"><a href="https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats">Vote history archive</a><a href="https://huggingface.co/papers/trending">Daily Papers</a><a href="https://arxiv.org/">arXiv</a></nav>
+</footer>
+</div>
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s), VIEWS=['hot','24h','new','saved'], SUBJECTS=[['AI','cs.AI'],['Learning','cs.LG'],['Language','cs.CL'],['Vision','cs.CV'],['Systems','cs.DC']], KEY='paper-news:saved:v1';
+  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}, isoDate=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')&&!Number.isNaN(Date.parse(s+'T00:00:00Z'));
+  let doc=null, saved=[], storageBad=false, storageCorrupt=false, loading=false, lastFetch=0, lastGenerated='', refreshFailed=false, updateWaiting=null, memoryWarning=false;
+  const validId=s=>typeof s==='string'&&/^\d{4}\.\d{4,5}$/.test(s), validIso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(s)&&Number.isFinite(Date.parse(s));
+  function parseHash(){let bits=location.hash.slice(1).split('+').map(x=>{try{return decodeURIComponent(x)}catch{return ''}}), view=VIEWS.includes(bits[0])?bits[0]:'hot', subject=bits.find((x,i)=>i>0&&/^[a-z]{2,5}\.[A-Z]{2,3}$/.test(x))||'', page=Number((bits.find(x=>/^p[1-9]\d{0,5}$/.test(x))||'p1').slice(1));if(doc?.hot_hours===24&&view==='hot')view='24h';return{view,subject,page:Math.min(page,999999)}}
+  function hashFor(s){return '#'+[s.view,s.subject,s.page>1?'p'+s.page:''].filter(Boolean).join('+')}
+  function navigate(s,replace=false,focus=false){const h=hashFor(s);if(location.hash!==h){if(replace)history.replaceState(null,'',h);else location.hash=h}render(focus)}
+  function validPaper(p){return p&&typeof p.title==='string'&&typeof p.subjects==='object'&&Array.isArray(p.subjects)&&p.subjects.every(x=>typeof x==='string'&&/^[a-z]{2,5}\.[A-Z]{2,3}$/.test(x))&&(p.authors===null||typeof p.authors==='string')&&(p.code===null||typeof p.code==='string'&&safeCode(p.code))&&(p.submitted_at===null||validIso(p.submitted_at))&&validIso(p.checked_at)}
+  function safeCode(s){try{let u=new URL(s);return u.protocol==='https:'&&u.hostname==='github.com'&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u.pathname)}catch{return false}}
+  function validDoc(d){if(!d||d.schema!==1||!validIso(d.generated_at)||!['archive','poll'].includes(d.source)||![3,6,12,24].includes(d.hot_hours)||!d.papers||typeof d.papers!=='object'||!d.views)return false;for(const[id,p]of Object.entries(d.papers))if(!validId(id)||!validPaper(p))return false;for(const name of ['hot','24h']){let v=d.views[name];if(!v||!['ok','partial','carried','unavailable'].includes(v.status)||!Array.isArray(v.rows)||!(v.as_of===null||validIso(v.as_of))||!(v.baseline===null||validIso(v.baseline))||!Number.isInteger(v.missing)||v.missing<0)return false;if(v.status==='unavailable'&&(v.as_of!==null||v.baseline!==null||v.rows.length||v.missing))return false;if(v.status!=='unavailable'&&(!v.as_of||!v.baseline))return false;let seen=new Set();for(const r of v.rows){if(!validId(r.id)||!d.papers[r.id]||seen.has(r.id)||!validIso(r.from)||!Number.isSafeInteger(r.before)||r.before<0||!Number.isSafeInteger(r.total)||r.total<=r.before||Date.parse(r.from)<Date.parse(v.baseline)||Date.parse(r.from)>=Date.parse(v.as_of))return false;seen.add(r.id)}}let nv=d.views.new;if(!nv||!Array.isArray(nv.rows)||!nv.feeds)return false;for(const src of ['cs','stat.ML']){let f=nv.feeds[src];if(!f||!['ok','quiet','carried','unavailable'].includes(f.status)||!(f.date===null||isoDate(f.date))||!(f.checked_at===null||validIso(f.checked_at))||f.status==='unavailable'&&(f.date!==null||f.checked_at!==null)||!f.items||typeof f.items!=='object')return false;for(const[id,k]of Object.entries(f.items))if(!validId(id)||!['new','cross','replace','replace-cross','absonly'].includes(k))return false}for(const r of nv.rows)if(!validId(r.id)||!d.papers[r.id]||!isoDate(r.date)||!['new','cross'].includes(r.kind))return false;return true}
+  function savedValid(x){return x&&validId(x.id)&&typeof x.title==='string'&&(x.authors===null||typeof x.authors==='string')&&Array.isArray(x.subjects)&&x.subjects.every(s=>typeof s==='string'&&/^[a-z]{2,5}\.[A-Z]{2,3}$/.test(s))&&(x.submitted_at===null||validIso(x.submitted_at))&&(x.code===null||typeof x.code==='string'&&safeCode(x.code))&&typeof x.discussion==='boolean'&&validIso(x.saved_at)}
+  function readSaved(){try{const raw=localStorage.getItem(KEY);if(raw===null)return;const data=JSON.parse(raw);if(!Array.isArray(data)){storageBad=storageCorrupt=true;return}saved=data.filter(savedValid);const newest=new Map();for(const x of saved)if(!newest.has(x.id)||newest.get(x.id).saved_at<x.saved_at)newest.set(x.id,x);saved=[...newest.values()].sort((a,b)=>b.saved_at.localeCompare(a.saved_at)||a.id.localeCompare(b.id))}catch{storageBad=storageCorrupt=true}}
+  function writeSaved(){if(storageCorrupt){memoryWarning=true;return}try{localStorage.setItem(KEY,JSON.stringify(saved));storageBad=false;memoryWarning=false}catch{storageBad=memoryWarning=true}}
+  async function load(){if(loading)return;loading=true;lastFetch=Date.now();const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);try{const res=await fetch('./data.json',{cache:'no-store',signal:controller.signal});if(!res.ok)throw Error('HTTP '+res.status);const next=await res.json();if(!validDoc(next))throw Error('Invalid data');if(doc&&next.generated_at<lastGenerated)throw Error('Older data');refreshFailed=false;if(doc&&window.scrollY>window.innerHeight){updateWaiting=next;render()}else{doc=next;lastGenerated=next.generated_at;updateWaiting=null;render()}}catch{refreshFailed=true;render()}finally{clearTimeout(timer);loading=false}}
+  function active(){return parseHash()}
+  function currentPaper(id){return doc?.papers[id]||null}
+  function textOr(value,fallback=''){return typeof value==='string'&&value?value:fallback}
+  function makeLink(label,url){const a=el('a','',label);a.href=url;return a}
+  function utc(iso,opts={day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'UTC'}){if(!iso)return'';return new Intl.DateTimeFormat('en-GB',opts).format(new Date(iso))}
+  function vote(n){return `${n.toLocaleString('en-US')} ${n===1?'HF vote':'HF votes'}`}
+  function span(from,base){let m=Math.max(0,Math.floor((Date.parse(base)-Date.parse(from))/60000));if(m<1)return'<1m';let h=Math.floor(m/60),r=m%60;return h?`${h}h${r?` ${r}m`:''}`:`${r}m`}
+  function activeViews(s){let views=doc?.hot_hours===24?['24h','new','saved']:VIEWS;const nav=$('#views');nav.replaceChildren();for(const v of views){let a=makeLink(`${v==='24h'?'24h':v[0].toUpperCase()+v.slice(1)}${v==='saved'?` (${saved.length})`:''}`,hashFor({view:v,subject:s.subject,page:1}));if(v===s.view){a.classList.add('active');a.setAttribute('aria-current','page')}nav.append(a)}document.title=`Paper News · ${s.view==='24h'?'24h':s.view[0].toUpperCase()+s.view.slice(1)}${s.subject?' · '+s.subject:''}`}
+  function renderSubjects(s){let root=$('#subjects');root.replaceChildren(el('span','', 'Subjects: '));const options=[['All',''],...SUBJECTS], activeLabel=SUBJECTS.find(x=>x[1]===s.subject)?.[0]||'';for(const[label,code]of options){let a=makeLink(label,hashFor({...s,subject:code,page:1}));if(code===s.subject){a.classList.add('active');a.setAttribute('aria-current','page')}root.append(a)}let all=new Set([...(doc?Object.values(doc.papers).flatMap(p=>p.subjects):[]),...saved.flatMap(p=>p.subjects),...(s.subject?[s.subject]:[])]);let label=el('label','','More subjects '),select=document.createElement('select');select.setAttribute('aria-label','More subjects');let first=el('option','', 'Choose a subject');first.value='';select.append(first);for(const code of [...all].sort()){let o=el('option','',code);o.value=code;o.selected=code===s.subject;select.append(o)}select.addEventListener('change',()=>navigate({...s,subject:select.value,page:1}));label.append(select);root.append(label)}
+  function voteDetails(row){let d=el('details'),sum=el('summary','','Vote history'),p=el('p','',`${row.before.toLocaleString('en-US')} at ${new Date(row.from).toISOString().replace('.000Z','Z')}; ${row.total.toLocaleString('en-US')} at ${new Date(row.as_of).toISOString().replace('.000Z','Z')}`);d.append(sum,p);return d}
+  function paperRow(id,row,kind,rank,s){const stored=currentPaper(id), local=saved.find(x=>x.id===id), p=stored||local;if(!p)return null;let li=el('li','paper'),r=el('span','rank',`${rank}.`),main=el('div','paper-main'),title=el('h2','paper-title');title.append(makeLink(p.title,`https://arxiv.org/abs/${encodeURIComponent(id)}`));main.append(title);
+    const authors=textOr(p.authors);if(authors){let m=el('p','paper-meta');if(authors.length>120){let short=el('span','authors',authors.slice(0,117)+'…');short.id=`authors-${id}`;let full=el('span','authors hidden',authors);full.id=`authors-full-${id}`;let b=el('button','', 'Show authors');b.type='button';b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls',full.id);b.addEventListener('click',()=>{let open=b.getAttribute('aria-expanded')==='true';b.setAttribute('aria-expanded',String(!open));short.classList.toggle('hidden',!open);full.classList.toggle('hidden',open);b.textContent=open?'Show authors':'Hide authors'});m.append(short,full,b)}else m.append(document.createTextNode(authors));main.append(m)}
+    const subjects=p.subjects||[];if(subjects.length){let m=el('p','paper-meta');subjects.forEach(sub=>{let t=makeLink(sub,hashFor({...s,subject:sub,page:1}));t.classList.add('tag');m.append(t)});main.append(m)}
+    if(s.view==='hot'||s.view==='24h'){let m=el('p','paper-stats'),gain=row.total-row.before,baseline=doc.views[s.view].baseline;m.append(el('strong','',`+${vote(gain)} in ${span(row.from,doc.views[s.view].as_of)}`),document.createTextNode(` · ${row.total.toLocaleString('en-US')} total`));if(Date.parse(row.from)>Date.parse(baseline))m.append(document.createTextNode(' · Shorter history'));m.append(document.createTextNode(' · '),makeLink('PDF',`https://arxiv.org/pdf/${encodeURIComponent(id)}`));if(p.code&&safeCode(p.code))m.append(document.createTextNode(' · '),makeLink('Code',p.code));if(s.view!=='new'&&(p.discussion===true||local?.discussion===true))m.append(document.createTextNode(' · '),makeLink('Discussion',`https://huggingface.co/papers/${encodeURIComponent(id)}`));m.append(document.createTextNode(' · '),voteDetails({...row,as_of:doc.views[s.view].as_of}));main.append(m)} else {let m=el('p','paper-stats');if(s.view==='new'){const date=row?.date||p.submitted_at?.slice(0,10);if(date){let t=document.createElement('time');t.dateTime=date;t.textContent=`Announced ${utc(date+'T00:00:00Z',{day:'numeric',month:'short',year:'numeric'})}`;m.append(t)}if(row?.kind==='cross')m.append(document.createTextNode(' · Cross-listed'))}else if(local){let t=document.createElement('time');t.dateTime=local.saved_at;t.textContent=`Saved ${utc(local.saved_at,{day:'numeric',month:'short',year:'numeric'})}`;m.append(t)}m.append(document.createTextNode(' · '),makeLink('PDF',`https://arxiv.org/pdf/${encodeURIComponent(id)}`));if(p.code&&safeCode(p.code))m.append(document.createTextNode(' · '),makeLink('Code',p.code));if(s.view!=='new'&&(p.discussion===true||local?.discussion===true))m.append(document.createTextNode(' · '),makeLink('Discussion',`https://huggingface.co/papers/${encodeURIComponent(id)}`));main.append(m)}
+    let save=el('button','save',local?'Saved':'Save');save.type='button';save.setAttribute('aria-pressed',String(!!local));save.addEventListener('click',()=>toggleSave(id,p,save));li.append(r,main,save);return li}
+  function toggleSave(id,p,button){let existing=saved.findIndex(x=>x.id===id);if(existing>=0){saved.splice(existing,1)}else{saved.push({id,saved_at:new Date().toISOString(),title:p.title,authors:p.authors??null,subjects:p.subjects,submitted_at:p.submitted_at??null,code:p.code??null,discussion:p.discussion===true});}saved.sort((a,b)=>b.saved_at.localeCompare(a.saved_at)||a.id.localeCompare(b.id));writeSaved();if(active().view==='saved'){render();const next=$('#results button')||$('#results-heading');next.focus()}else{button.setAttribute('aria-pressed',String(existing<0));button.textContent=existing<0?'Saved':'Save';updateStatus()}}
+  function updateStatus(){let n=$('#notice');if(storageBad)n.textContent='Saved for this tab only. Browser storage is unavailable.';else if(storageCorrupt)n.textContent='Saved data could not be read. Existing browser data was left unchanged.'}
+  function render(focus=false){let s=active();if(location.hash&&location.hash!==hashFor(s))history.replaceState(null,'',hashFor(s));activeViews(s);renderSubjects(s);$('#intro').textContent=s.view==='hot'?`Ranked by net Hugging Face votes in about ${doc?.hot_hours||6}h. Shorter readings show their span.`:s.view==='24h'?'Ranked by net Hugging Face votes in 24h. Shorter readings show their span.':s.view==='new'?'Latest computer science and statistical machine learning announcements.':'Papers saved in this browser.';const activeView=doc&&['hot','24h'].includes(s.view)?doc.views[s.view]:null;$('#stamp').textContent=activeView?(activeView.as_of?`HF votes as of ${utc(activeView.as_of)} UTC`:'Vote comparison unavailable'):doc&&s.view==='new'?`CS ${doc.views.new.feeds.cs.date||'—'} · stat.ML ${doc.views.new.feeds['stat.ML'].date||'—'}`:'';let heading=$('#results-heading');heading.textContent=s.view==='24h'?'24h papers':s.view[0].toUpperCase()+s.view.slice(1);let notice=$('#notice');notice.replaceChildren();if(storageCorrupt){notice.textContent=memoryWarning?'Saved for this tab only. Browser storage is unavailable. Saved data could not be read; existing browser data was left unchanged.':'Saved data could not be read. Existing browser data was left unchanged.'}else if(storageBad||memoryWarning){notice.textContent='Saved for this tab only. Browser storage is unavailable.'}else if(refreshFailed){notice.textContent=doc?'Refresh failed. Showing the last successful update.':'Could not load papers. ';if(!doc){let b=el('button','', 'Retry');b.addEventListener('click',load);notice.append(b)}}else if(!doc&&s.view!=='saved'){notice.textContent='Loading papers…'}else if(updateWaiting){let b=el('button','', 'Show updated papers');b.addEventListener('click',()=>{doc=updateWaiting;lastGenerated=doc.generated_at;updateWaiting=null;render()});notice.append(b)}
+    let all=[], status='ok', view=null;if(['hot','24h'].includes(s.view)){view=doc?.views[s.view];status=view?.status||'unavailable';all=(view?.rows||[]).map(row=>({id:row.id,row,kind:'rank'}))}else if(s.view==='new'){all=(doc?.views.new.rows||[]).map(row=>({id:row.id,row,kind:'new'}));const fs=doc?.views.new.feeds;if(fs){let dates=Object.values(fs).map(f=>f.date).filter(Boolean);if(dates.length===2&&dates[0]!==dates[1])$('#stamp').textContent=`CS ${fs.cs.date||'—'} · stat.ML ${fs['stat.ML'].date||'—'}`;for(const [name,f]of Object.entries(fs))if(f.status==='unavailable')notice.append(el('span','',`${name} announcements unavailable. `));if(dates.length&&Date.now()-Math.max(...dates.map(d=>Date.parse(d+'T00:00:00Z')))>96*3600000)notice.append(el('span','', 'Latest edition is more than 96 hours old. '));if(Object.values(fs).some(f=>f.status==='quiet'))notice.append(el('span','', 'Latest nonempty announcement. '))}}else{all=saved.map(x=>({id:x.id,row:null,kind:'saved'}))}
+    const filtered=all.filter(x=>!s.subject||(currentPaper(x.id)||saved.find(p=>p.id===x.id))?.subjects?.includes(s.subject));const pages=Math.max(1,Math.ceil(filtered.length/30));if((doc||s.view==='saved')&&s.page>pages){navigate({...s,page:pages},true);return}const start=(s.page-1)*30, pageRows=filtered.slice(start,start+30), list=$('#results');list.replaceChildren();pageRows.forEach((x,i)=>{let row=paperRow(x.id,x.row,x.kind,start+i+1,s);if(row)list.append(row)});let controls=$('#controls');controls.replaceChildren();if(s.page>1){let a=makeLink('Previous',hashFor({...s,page:s.page-1}));a.addEventListener('click',e=>{e.preventDefault();navigate({...s,page:s.page-1},false,true)});controls.append(a)}if(start+30<filtered.length){let a=makeLink('More',hashFor({...s,page:s.page+1}));a.addEventListener('click',e=>{e.preventDefault();navigate({...s,page:s.page+1},false,true)});controls.append(a)}
+    if(['hot','24h'].includes(s.view)){if(status==='unavailable'||status==='carried'&&!(view?.rows||[]).length){notice.append(el('p','', 'No reliable vote comparison yet. '));notice.append(makeLink('New announcements',hashFor({view:'new',subject:s.subject,page:1})))}else if(view){if(view.status==='carried'||Date.now()-Date.parse(view.as_of)>3*3600000)notice.append(el('span','',`Vote data delayed. As of ${utc(view.as_of)} UTC. `));if(view.missing>0)notice.append(el('span','',`${view.missing} readings missing. `));if(status==='ok'&&!filtered.length){notice.append(el('span','', 'No measured gains for this filter. '));notice.append(makeLink('Check New',hashFor({view:'new',subject:s.subject,page:1})));if(s.subject){let clear=makeLink('Clear filter',hashFor({...s,subject:'',page:1}));notice.append(document.createTextNode(' · '),clear)}}} }
+    if(!filtered.length&&s.view==='saved'){notice.append(el('span','',s.subject?'No saved papers for this filter. ':'Save a paper to read it here. Saves stay in this browser. '));if(!s.subject)notice.append(makeLink('Hot',hashFor({view:doc?.hot_hours===24?'24h':'hot',subject:'',page:1})));else notice.append(makeLink('Clear filter',hashFor({...s,subject:'',page:1})))}if(!filtered.length&&s.view==='new'&&s.subject)notice.append(makeLink('Clear filter',hashFor({...s,subject:'',page:1})));if(focus)heading.focus();updateStatus()}
+  $('#brand').addEventListener('click',e=>{e.preventDefault();navigate({view:doc?.hot_hours===24?'24h':'hot',subject:'',page:1})});window.addEventListener('hashchange',()=>render());window.addEventListener('storage',e=>{if(e.key===KEY){saved=[];storageBad=storageCorrupt=false;readSaved();render()}});readSaved();if(location.hash) {const s=parseHash();if(!VIEWS.includes(location.hash.slice(1).split('+')[0]))history.replaceState(null,'',hashFor(s))}render();load();setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastFetch>=600000)load();const n=$('#notice');if(doc&&['hot','24h'].includes(active().view)&&!n.textContent.includes('Vote data delayed')&&Date.now()-Date.parse(doc.views[active().view].as_of)>3*3600000)render()},60000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastFetch>=600000)load()});window.addEventListener('focus',()=>{if(Date.now()-lastFetch>=600000)load()});
+})();
+</script>
+</body>
+</html>

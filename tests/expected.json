@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-11T16:17:00Z",
+  "source": "archive",
+  "hot_hours": 6,
+  "code_checked_at": "2026-12-11T16:17:00Z",
+  "papers": {
+    "2612.00001": {
+      "title": "Index & Search",
+      "authors": "Ada Reed, Sam Xu",
+      "subjects": [
+        "cs.IR",
+        "stat.ML"
+      ],
+      "version": 1,
+      "submitted_at": null,
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": "https://github.com/example/index"
+    },
+    "2612.00002": {
+      "title": "Earlier Peak",
+      "authors": "Bo Singh",
+      "subjects": [
+        "cs.LG"
+      ],
+      "version": 2,
+      "submitted_at": "2026-12-03T12:00:00Z",
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": null
+    },
+    "2612.00003": {
+      "title": "Newly Tracked",
+      "authors": "Cal Liu",
+      "subjects": [
+        "cs.DC"
+      ],
+      "version": 1,
+      "submitted_at": "2026-12-04T09:00:00Z",
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": null
+    },
+    "2612.00005": {
+      "title": "Untallied <paper>",
+      "authors": "Eve Roy",
+      "subjects": [
+        "cs.PL"
+      ],
+      "version": 1,
+      "submitted_at": null,
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": null
+    },
+    "2612.00006": {
+      "title": "Across Fields",
+      "authors": "Fatima Kim",
+      "subjects": [
+        "stat.ML"
+      ],
+      "version": 1,
+      "submitted_at": null,
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": null
+    }
+  },
+  "views": {
+    "hot": {
+      "status": "ok",
+      "as_of": "2026-12-11T16:10:00Z",
+      "baseline": "2026-12-11T10:10:00Z",
+      "missing": 0,
+      "rows": [
+        {
+          "id": "2612.00001",
+          "from": "2026-12-11T10:10:00Z",
+          "before": 23,
+          "total": 41
+        },
+        {
+          "id": "2612.00003",
+          "from": "2026-12-11T15:10:00Z",
+          "before": 80,
+          "total": 87
+        },
+        {
+          "id": "2612.00002",
+          "from": "2026-12-11T10:10:00Z",
+          "before": 170,
+          "total": 172
+        }
+      ]
+    },
+    "24h": {
+      "status": "ok",
+      "as_of": "2026-12-11T16:10:00Z",
+      "baseline": "2026-12-10T16:10:00Z",
+      "missing": 0,
+      "rows": [
+        {
+          "id": "2612.00002",
+          "from": "2026-12-10T16:10:00Z",
+          "before": 100,
+          "total": 172
+        },
+        {
+          "id": "2612.00001",
+          "from": "2026-12-10T16:10:00Z",
+          "before": 20,
+          "total": 41
+        },
+        {
+          "id": "2612.00003",
+          "from": "2026-12-11T15:10:00Z",
+          "before": 80,
+          "total": 87
+        }
+      ]
+    },
+    "new": {
+      "feeds": {
+        "cs": {
+          "status": "ok",
+          "date": "2026-12-11",
+          "checked_at": "2026-12-11T16:17:00Z",
+          "items": {
+            "2612.00001": "new",
+            "2612.00005": "new"
+          }
+        },
+        "stat.ML": {
+          "status": "ok",
+          "date": "2026-12-11",
+          "checked_at": "2026-12-11T16:17:00Z",
+          "items": {
+            "2612.00001": "cross",
+            "2612.00006": "cross"
+          }
+        }
+      },
+      "rows": [
+        {
+          "id": "2612.00006",
+          "date": "2026-12-11",
+          "kind": "cross"
+        },
+        {
+          "id": "2612.00005",
+          "date": "2026-12-11",
+          "kind": "new"
+        },
+        {
+          "id": "2612.00001",
+          "date": "2026-12-11",
+          "kind": "new"
+        }
+      ]
+    }
+  }
+}

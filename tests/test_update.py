@@ -1,0 +1,383 @@
+"""Offline integration regressions for scripts.update (worker I)."""
+import copy
+import datetime as dt
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from test_contract import (
+    ATOM, COMMITS, CS, EXPECTED, HF, META, ML, NOW, RSS, SHA,
+    fake_get,
+)
+
+
+UPDATE_AVAILABLE = importlib.util.find_spec("scripts.update") is not None
+
+
+def _build(previous=None, get=fake_get, now=NOW, hot_hours=6):
+    from scripts.update import build
+    return build(now=now, previous=previous, get=get, hot_hours=hot_hours)
+
+
+def _quiet_feeds_get(url):
+    """Both arXiv feeds quiet; Atom serves the fixture entries it knows (2612.00001 stays unresolved)."""
+    from urllib.parse import parse_qs, urlsplit
+    from test_contract import ATOM, ENTRIES, atom
+    if url in (RSS + "cs", RSS + "stat.ML"):
+        return 200, {}, (b'<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel>'
+                         b'<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>')
+    if url.startswith(ATOM + "?"):
+        ids = parse_qs(urlsplit(url).query)["id_list"][0].split(",")
+        return 200, {}, atom([i for i in ids if i in ENTRIES]).encode()
+    return fake_get(url)
+
+
+def _fail_prefixes(*prefixes):
+    def get(url):
+        if any(url.startswith(p) for p in prefixes):
+            return 503, {}, b"offline failure"
+        return fake_get(url)
+    return get
+
+
+def _status_view(view, status="carried"):
+    return dict(view, status=status)
+
+
+@unittest.skipUnless(UPDATE_AVAILABLE, "scripts.update is still being implemented by D")
+class UpdateIntegrationTests(unittest.TestCase):
+    maxDiff = None
+
+    def test_supplied_cycle_and_commit_failure_carry_both_views(self):
+        first = _build()
+        self.assertEqual(first, EXPECTED)
+        later = NOW + dt.timedelta(hours=4)
+        second = _build(first, _fail_prefixes(COMMITS), later)
+        for name in ("hot", "24h"):
+            self.assertEqual(second["views"][name], _status_view(first["views"][name]))
+        self.assertEqual(second["views"]["new"], first["views"]["new"])
+        self.assertEqual(first, EXPECTED, "build must not mutate the supplied previous document")
+
+    def test_hot_baseline_failure_carries_only_hot(self):
+        first = _build()
+        hot_sha = SHA[6]
+        failed = _fail_prefixes(f"{HF}/datasets/hysts-bot-data/daily-papers-stats/resolve/{hot_sha}/")
+        second = _build(first, failed, NOW + dt.timedelta(hours=1))
+        self.assertEqual(second["views"]["hot"], _status_view(first["views"]["hot"]))
+        self.assertEqual(second["views"]["24h"]["status"], "ok")
+        self.assertEqual(second["views"]["24h"]["as_of"], first["views"]["24h"]["as_of"])
+        self.assertEqual(second["views"]["24h"]["rows"], first["views"]["24h"]["rows"])
+
+    def test_u03_baseline_retention_boundary_is_independent_per_window(self):
+        from test_contract import item, rss, stamp
+
+        hot_ids = [f"2612.{100 + i:05d}" for i in range(10)]
+        day_ids = [f"2612.{200 + i:05d}" for i in range(10)]
+        all_ids = hot_ids + day_ids
+        hours = (0, 1, 6, 24, 26)
+        shas = {hour: f"{index + 401:040x}" for index, hour in enumerate(hours)}
+        hot_feed = rss("".join(item(pid, f"Paper {pid}", "Author", "cs.AI") for pid in all_ids))
+        quiet_feed = '<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel><pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>'
+
+        def fake_get_with_retention(day_retained):
+            def get(url):
+                if url == COMMITS:
+                    rows = [{"id": shas[hour], "date": stamp(hour),
+                             "title": "Upload data.json with huggingface_hub"} for hour in hours]
+                    return 200, {}, json.dumps(rows).encode()
+                if "/resolve/" in url and url.endswith("/data.json"):
+                    hour = next((h for h, sha in shas.items() if url.endswith(f"/{sha}/data.json")), None)
+                    if hour is None:
+                        if url == META:
+                            return fake_get(url)
+                        raise AssertionError(f"Unexpected GET {url}")
+                    if hour == 6:
+                        ids = hot_ids
+                    elif hour == 24:
+                        ids = day_ids
+                    elif hour == 0:
+                        ids = hot_ids[:9] + day_ids[:day_retained]
+                    elif hour == 1:
+                        ids = hot_ids[:9] + day_ids[:9]
+                    else:
+                        ids = day_ids
+                    return 200, {}, json.dumps([
+                        {"arxiv_id": pid, "upvotes": 110 if hour == 0 else 100,
+                         "num_comments": 0} for pid in ids
+                    ]).encode()
+                if url == RSS + "cs":
+                    return 200, {}, hot_feed.encode()
+                if url == RSS + "stat.ML":
+                    return 200, {}, quiet_feed.encode()
+                if url == META:
+                    return fake_get(url)
+                raise AssertionError(f"Unexpected GET {url}")
+            return get
+
+        # Ten IDs in each baseline and nine present at T meet the inclusive 90% floor.
+        first = _build(get=fake_get_with_retention(day_retained=9))
+        self.assertEqual(first["views"]["hot"]["status"], "ok")
+        first_hot = {row["id"] for row in first["views"]["hot"]["rows"]}
+        self.assertTrue(set(hot_ids[:9]) <= first_hot)
+        self.assertEqual(first["views"]["24h"]["status"], "ok")
+        first_day = {row["id"] for row in first["views"]["24h"]["rows"]}
+        self.assertTrue(set(day_ids[:9]) <= first_day)
+
+        # Eight of ten daily baseline IDs fail only the 24h retention check.
+        later = NOW + dt.timedelta(hours=1)
+        second = _build(first, fake_get_with_retention(day_retained=8), later)
+        self.assertEqual(second["views"]["hot"]["status"], "ok")
+        second_hot = {row["id"] for row in second["views"]["hot"]["rows"]}
+        self.assertTrue(set(hot_ids[:9]) <= second_hot)
+        self.assertEqual(second["views"]["24h"], _status_view(first["views"]["24h"]))
+        self.assertEqual(second["views"]["new"]["rows"], first["views"]["new"]["rows"])
+        self.assertEqual(second["views"]["new"]["feeds"]["cs"], first["views"]["new"]["feeds"]["cs"])
+        for source in ("cs", "stat.ML"):
+            for key in ("date", "items"):
+                self.assertEqual(second["views"]["new"]["feeds"][source][key],
+                                 first["views"]["new"]["feeds"][source][key])
+
+    def test_rss_quiet_and_malformed_feeds_are_retained_independently(self):
+        first = _build()
+
+        def feeds(url):
+            if url == RSS + "cs":
+                return 200, {}, b'<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel><pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>'
+            if url == RSS + "stat.ML":
+                return 200, {}, b"<rss><channel>"
+            return fake_get(url)
+
+        second = _build(first, feeds, NOW + dt.timedelta(hours=14))
+        self.assertEqual(second["views"]["new"]["feeds"]["cs"]["status"], "quiet")
+        self.assertEqual(second["views"]["new"]["feeds"]["cs"]["date"], first["views"]["new"]["feeds"]["cs"]["date"])
+        self.assertEqual(second["views"]["new"]["feeds"]["cs"]["items"], first["views"]["new"]["feeds"]["cs"]["items"])
+        carried_ml = second["views"]["new"]["feeds"]["stat.ML"]
+        prior_ml = first["views"]["new"]["feeds"]["stat.ML"]
+        self.assertEqual(carried_ml["status"], "carried")
+        for key in ("date", "checked_at", "items"):
+            self.assertEqual(carried_ml[key], prior_ml[key])
+
+    def test_all_positive_candidates_unresolved_carry_then_out_of_scope_is_empty(self):
+        first = _build()
+
+        def unresolved(url):
+            if url.startswith(ATOM + "?"):
+                return 200, {}, b'<feed xmlns="http://www.w3.org/2005/Atom" />'
+            return fake_get(url)
+
+        carried = _build(first, unresolved, NOW + dt.timedelta(hours=7))
+        for name in ("hot", "24h"):
+            self.assertEqual(carried["views"][name], _status_view(first["views"][name]))
+
+        def out_of_scope(url):
+            if url.startswith(ATOM + "?"):
+                # All requested movers are validly resolved, but outside eligible subjects.
+                from test_contract import atom, ENTRIES
+                ids = [key for key, value in ENTRIES.items() if key in url]
+                return 200, {}, atom(ids).replace("cs.LG", "math.NT").replace("cs.DC", "math.NT")
+            return fake_get(url)
+
+        # The fixture's B and C are cached in this prior document. Make them stale so
+        # the valid Atom response, rather than cache reuse, determines exclusion.
+        stale = copy.deepcopy(first)
+        for pid in ("2612.00002", "2612.00003"):
+            stale["papers"][pid]["checked_at"] = "2026-12-01T00:00:00Z"
+        empty = _build(stale, out_of_scope, NOW + dt.timedelta(hours=1))
+        for name in ("hot", "24h"):
+            self.assertEqual(empty["views"][name]["status"], "ok")
+            self.assertEqual([row["id"] for row in empty["views"][name]["rows"]], ["2612.00001"])
+
+    def test_optional_code_failure_preserves_safe_cached_links(self):
+        first = _build()
+        second = _build(first, _fail_prefixes(META), NOW + dt.timedelta(hours=14))
+        self.assertEqual(second["papers"]["2612.00001"]["code"], "https://github.com/example/index")
+        self.assertEqual(second["papers"]["2612.00002"]["code"], first["papers"]["2612.00002"]["code"])
+        for name in ("hot", "24h"):
+            self.assertEqual(second["views"][name]["rows"], first["views"][name]["rows"])
+
+    def test_missing_counter_is_not_converted_to_zero(self):
+        def missing_upvotes(url):
+            result = fake_get(url)
+            if "/resolve/" in url and url.endswith("/data.json") and SHA[0] in url:
+                rows = json.loads(result[2])
+                for row in rows:
+                    if row["arxiv_id"] == "2612.00001":
+                        row.pop("upvotes")
+                return 200, result[1], json.dumps(rows).encode()
+            return result
+
+        doc = _build(_build(), missing_upvotes, NOW + dt.timedelta(hours=1))
+        for name in ("hot", "24h"):
+            self.assertEqual(doc["views"][name]["status"], "carried")
+            self.assertNotIn(0, [row["total"] for row in doc["views"][name]["rows"]])
+
+    def test_new_is_not_pruned_by_counter_rank_or_missing_votes(self):
+        doc = _build()
+        self.assertEqual(doc["views"]["new"], EXPECTED["views"]["new"])
+        self.assertIn("2612.00005", doc["papers"])
+        self.assertIn("2612.00006", doc["papers"])
+        self.assertNotIn("2612.00005", [row["id"] for row in doc["views"]["hot"]["rows"]])
+
+    def test_35th_candidate_survives_subject_filtering(self):
+        from test_contract import stamp
+        ids = [f"2612.{100 + index:05d}" for index in range(35)]
+        target = ids[-1]
+        shas = {hours: f"{index + 101:040x}" for index, hours in enumerate((0, 1, 6, 24, 26))}
+        base_get = fake_get
+
+        def rss_item(paper_id):
+            return (f"<item><title>Paper {paper_id}</title><dc:creator>Author</dc:creator>"
+                    f"<guid>oai:arXiv.org:{paper_id}v1</guid>"
+                    f"<link>https://arxiv.org/abs/{paper_id}</link><category>cs.PL</category>"
+                    "<arxiv:announce_type>new</arxiv:announce_type>"
+                    "<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></item>")
+
+        cs_feed = ("<rss xmlns:arxiv=\"http://arxiv.org/schemas/atom\" "
+                   "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel>"
+                   "<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate>" + rss_item(target) + "</channel></rss>")
+        quiet_ml = ('<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel>'
+                    '<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>')
+
+        def get(url):
+            if url == COMMITS:
+                rows = [{"id": shas[h], "date": stamp(h), "title": "Upload data.json"}
+                        for h in (0, 1, 6, 24, 26)]
+                return 200, {"link": f'<{COMMITS}?cursor=second>; rel="next"'}, json.dumps(rows[:2]).encode()
+            if url == COMMITS + "?cursor=second":
+                rows = [{"id": shas[h], "date": stamp(h), "title": "Upload data.json"}
+                        for h in (6, 24, 26)]
+                return 200, {}, json.dumps(rows).encode()
+            if "/resolve/" in url and url.endswith("/data.json"):
+                hours = next((h for h in shas if url.endswith(f"/{shas[h]}/data.json")), None)
+                if hours is None:
+                    return base_get(url)
+                rows = []
+                for index, paper_id in enumerate(ids):
+                    count = 100 + 35 - index if hours == 0 else 100
+                    rows.append({"arxiv_id": paper_id, "upvotes": count, "num_comments": 0})
+                return 200, {}, json.dumps(rows).encode()
+            if url == RSS + "cs":
+                return 200, {}, cs_feed.encode()
+            if url == RSS + "stat.ML":
+                return 200, {}, quiet_ml.encode()
+            if url.startswith(ATOM + "?"):
+                from urllib.parse import parse_qs, urlsplit
+                requested = parse_qs(urlsplit(url).query)["id_list"][0].split(",")
+                body = '<feed xmlns="http://www.w3.org/2005/Atom">' + "".join(
+                    f"<entry><id>https://arxiv.org/abs/{paper_id}v1</id><title>Excluded</title>"
+                    "<author><name>Author</name></author><category term=\"math.NT\"/></entry>"
+                    for paper_id in requested) + "</feed>"
+                return 200, {}, body.encode()
+            return base_get(url)
+
+        doc = _build(get=get)
+        self.assertEqual([row["id"] for row in doc["views"]["hot"]["rows"]], [target])
+        self.assertEqual([row["id"] for row in doc["views"]["24h"]["rows"]], [target])
+        self.assertEqual(doc["views"]["new"]["rows"][0]["id"], target)
+
+    def test_failure_table_stale_history_and_missing_fresh_endpoint(self):
+        first = _build()
+        stale_now = NOW + dt.timedelta(days=2)
+        no_fresh = _build(first, fake_get, stale_now)
+        for name in ("hot", "24h"):
+            self.assertEqual(no_fresh["views"][name], _status_view(first["views"][name]))
+
+        no_history = _build(first, _fail_prefixes(COMMITS), NOW + dt.timedelta(hours=5))
+        self.assertEqual(no_history["views"]["hot"], _status_view(first["views"]["hot"]))
+        self.assertEqual(no_history["views"]["24h"], _status_view(first["views"]["24h"]))
+
+        # The same valid snapshots are now older than the already published T.
+        def older_history(url):
+            result = fake_get(url)
+            if url.startswith(COMMITS) and result[0] == 200:
+                rows = json.loads(result[2])
+                for row in rows:
+                    parsed = dt.datetime.fromisoformat(row["date"].replace("Z", "+00:00"))
+                    row["date"] = (parsed - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                return result[0], result[1], json.dumps(rows).encode()
+            return result
+
+        rollback = _build(first, older_history, NOW + dt.timedelta(hours=1))
+        for name in ("hot", "24h"):
+            self.assertEqual(rollback["views"][name], _status_view(first["views"][name]))
+
+    def test_partial_resolution_and_no_compatible_view(self):
+        first = _build()
+        stale = copy.deepcopy(first)
+        for pid in ("2612.00002", "2612.00003"):
+            stale["papers"][pid]["checked_at"] = "2026-12-01T00:00:00Z"
+
+        def one_resolved(url):
+            if url.startswith(ATOM + "?"):
+                from test_contract import atom
+                return 200, {}, atom(["2612.00002"]).encode()
+            return fake_get(url)
+
+        partial = _build(stale, one_resolved, NOW + dt.timedelta(hours=1))
+        self.assertEqual(partial["views"]["hot"]["status"], "partial")
+        self.assertGreater(partial["views"]["hot"]["missing"], 0)
+        self.assertTrue(partial["views"]["hot"]["rows"], "a resolved candidate must survive beside missing metadata")
+
+        incompatible = copy.deepcopy(first)
+        incompatible["hot_hours"] = 12
+        incompatible["views"]["hot"] = {
+            "status": "unavailable", "as_of": None, "baseline": None, "missing": 0, "rows": []
+        }
+        unavailable = _build(incompatible, fake_get, NOW + dt.timedelta(hours=1), hot_hours=12)
+        self.assertEqual(unavailable["views"]["hot"]["status"], "unavailable")
+        self.assertEqual(unavailable["views"]["24h"]["status"], "ok")
+
+    def test_quiet_feeds_block_release_cold_start_but_local_flag_builds(self):
+        from scripts.update import build, validate
+        with self.assertRaisesRegex(ValueError, "nonempty New edition"):
+            build(now=NOW, previous=None, get=_quiet_feeds_get)
+        doc = build(now=NOW, previous=None, get=_quiet_feeds_get, local=True)
+        validate(doc)
+        self.assertEqual(doc["views"]["hot"]["status"], "partial")
+        self.assertEqual(doc["views"]["new"]["rows"], [])
+        self.assertEqual({f["status"] for f in doc["views"]["new"]["feeds"].values()}, {"quiet"})
+
+    def test_all_required_sources_failed_blocks_cold_publication(self):
+        def failed_everywhere(_url):
+            return 503, {}, b"source unavailable"
+        with self.assertRaises(ValueError):
+            _build(get=failed_everywhere)
+
+    def test_cli_check_and_atomic_write_failure(self):
+        from scripts import update
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fixture = root / "fixture.json"
+            fixture.write_text(json.dumps(EXPECTED), encoding="utf-8")
+            self.assertEqual(update.main(["--check", str(fixture)]), 0)
+            corrupt = root / "corrupt.json"
+            corrupt.write_text("{bad json", encoding="utf-8")
+            self.assertEqual(update.main(["--check", str(corrupt)]), 1)
+
+            output = root / "data.json"
+            original = b"keep these exact bytes\x00\n"
+            output.write_bytes(original)
+            with patch.object(update, "build", return_value=EXPECTED), patch.object(update.os, "replace", side_effect=OSError("simulated interrupted replace")):
+                self.assertEqual(update.main(["--out", str(output)]), 1)
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(root.glob(".data.json.*")), [])
+
+    def test_cli_write_produces_valid_compact_document(self):
+        from scripts import update
+        with tempfile.TemporaryDirectory() as td, patch("scripts.sources.get", side_effect=fake_get):
+            output = Path(td) / "data.json"
+            class FrozenDateTime(dt.datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return NOW if tz is None else NOW.astimezone(tz)
+            with patch.object(update.dt, "datetime", FrozenDateTime):
+                self.assertEqual(update.main(["--out", str(output)]), 0)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), EXPECTED)
+            self.assertTrue(output.read_bytes().endswith(b"\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

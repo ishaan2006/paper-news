@@ -1,0 +1,150 @@
+"""Paper News v1. Copy this file and expected.json into tests/ in the new project."""
+import datetime as dt
+import hashlib
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+from xml.etree import ElementTree as ET
+
+EXPECTED = json.loads(Path(__file__).with_name("expected.json").read_text())
+NOW = dt.datetime.fromisoformat("2026-12-11T16:17:00Z")
+A, B, C, D, E, F, G, H = [f"2612.{n:05d}" for n in range(1, 9)]
+HF = "https://huggingface.co"
+STATS = "hysts-bot-data/daily-papers-stats"
+COMMITS = f"{HF}/api/datasets/{STATS}/commits/main"
+META = HF + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
+RSS = "https://rss.arxiv.org/rss/"
+ATOM = "https://export.arxiv.org/api/query"
+HOURS = [0, 1, 6, 24, 26]
+SHA = {h: f"{h+1:040x}" for h in HOURS}
+VALUES = {
+    A: [41, 36, 23, 20, 20],
+    B: [172, 171, 170, 100, 100],
+    C: [87, 80, None, None, None],
+    D: [39, 37, 45, 40, 40],
+    G: [500, None, None, None, None],
+    H: [60, 55, 40, 10, 10],
+}
+
+
+def stamp(h):
+    return (NOW - dt.timedelta(hours=h, minutes=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def counters(h):
+    return [{"arxiv_id": k, "upvotes": v[HOURS.index(h)], "num_comments": 0}
+            for k, v in VALUES.items() if v[HOURS.index(h)] is not None]
+
+
+def item(key, title, by, subject, kind="new", version=1):
+    return f"""<item><title>{title}</title><dc:creator>{by}</dc:creator>
+      <guid isPermaLink="false">oai:arXiv.org:{key}v{version}</guid>
+      <link>https://arxiv.org/abs/{key}</link><category>{subject}</category>
+      <arxiv:announce_type>{kind}</arxiv:announce_type>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></item>"""
+
+
+def rss(body):
+    return f"""<rss version="2.0" xmlns:arxiv="http://arxiv.org/schemas/atom"
+      xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate>{body}</channel></rss>"""
+
+
+CS = rss(item(A, "Index &amp; Search", "Ada Reed, Sam Xu", "cs.IR")
+         + item(E, "Untallied &lt;paper&gt;", "Eve Roy", "cs.PL")
+         + item(D, "Correction", "Dee Hou", "cs.DC", "replace", 2))
+ML = rss(item(A, "Index &amp; Search", "Ada Reed, Sam Xu", "stat.ML", "cross")
+         + item(F, "Across Fields", "Fatima Kim", "stat.ML", "cross"))
+ENTRIES = {
+    B: ("Earlier\n Peak", "Bo Singh", "cs.LG", 2, "2026-12-03T12:00:00Z"),
+    C: ("Newly Tracked", "Cal Liu", "cs.DC", 1, "2026-12-04T09:00:00Z"),
+    H: ("Out of scope", "Han Wu", "math.NT", 1, "2026-12-04T09:00:00Z"),
+}
+
+
+def atom(ids):
+    body = ""
+    for key in reversed(ids):
+        title, author, subject, version, submitted = ENTRIES[key]
+        body += f"""<entry><id>http://arxiv.org/abs/{key}v{version}</id>
+          <published>{submitted}</published><title>{title}</title>
+          <author><name>{author}</name></author><category term="{subject}"/></entry>"""
+    return '<feed xmlns="http://www.w3.org/2005/Atom">' + body + '</feed>'
+
+
+def fake_get(url):
+    headers = {}
+    if url in (COMMITS, COMMITS + "?cursor=second"):
+        hours = HOURS[:2] if url == COMMITS else HOURS[2:]
+        if url == COMMITS:
+            headers["link"] = f'<{COMMITS}?cursor=second>; rel="next"'
+        data = [{"id": SHA[h], "date": stamp(h), "title": "Upload data.json with huggingface_hub"}
+                for h in hours]
+    elif url.startswith(f"{HF}/datasets/{STATS}/resolve/"):
+        h = next((h for h in HOURS if url == f"{HF}/datasets/{STATS}/resolve/{SHA[h]}/data.json"), None)
+        if h is None:
+            raise AssertionError(url)
+        data = counters(h)
+    elif url == META:
+        data = [{"arxiv_id": A, "github": "https://github.com/example/index/"},
+                {"arxiv_id": B, "github": "https://github.com.invalid/b/evil"}]
+    elif url in (RSS + "cs", RSS + "stat.ML"):
+        data = CS if url.endswith("/cs") else ML
+    elif url.startswith(ATOM + "?"):
+        query = parse_qs(urlsplit(url).query)
+        ids = query["id_list"][0].split(",")
+        if query["max_results"] != [str(len(ids))] or not set(ids) <= ENTRIES.keys():
+            raise AssertionError(url)
+        data = atom(ids)
+    else:
+        raise AssertionError("Unexpected GET " + url)
+    return 200, headers, (data if isinstance(data, str) else json.dumps(data)).encode()
+
+
+class Contract(unittest.TestCase):
+    maxDiff = None
+
+    def test_fixture(self):
+        doc = EXPECTED
+        self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(set(doc["papers"]), {A, B, C, E, F})
+        for url in (RSS+"cs", RSS+"stat.ML", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
+            ET.fromstring(fake_get(url)[2])
+        for name, hours, order in [("hot", 6, [A, C, B]), ("24h", 24, [B, A, C])]:
+            view = doc["views"][name]
+            self.assertEqual(view["as_of"], stamp(0))
+            self.assertEqual(view["baseline"], stamp(hours))
+            self.assertEqual([r["id"] for r in view["rows"]], order)
+            for row in view["rows"]:
+                key = row["id"]
+                baseline = 1 if key == C else hours
+                self.assertEqual(row["from"], stamp(baseline))
+                self.assertEqual(row["before"], VALUES[key][HOURS.index(baseline)])
+                self.assertEqual(row["total"], VALUES[key][0])
+                self.assertGreater(row["total"], row["before"])
+        ordered = sorted([A, E, F], key=lambda i: hashlib.sha256(("2026-12-11|"+i).encode()).digest())
+        self.assertEqual([r["id"] for r in doc["views"]["new"]["rows"]], ordered)
+
+    def test_build(self):
+        from scripts.update import build
+        with patch("socket.getaddrinfo", side_effect=AssertionError("offline test")):
+            first = build(now=NOW, previous=None, get=fake_get, hot_hours=6)
+            self.assertEqual(first, EXPECTED)
+
+            def failed_history(url):
+                if url.startswith(COMMITS):
+                    return 503, {}, b""
+                return fake_get(url)
+
+            later = NOW + dt.timedelta(hours=4)
+            second = build(now=later, previous=first, get=failed_history, hot_hours=6)
+            for name in ("hot", "24h"):
+                self.assertEqual(second["views"][name], dict(EXPECTED["views"][name], status="carried"))
+            self.assertEqual(second["views"]["new"], EXPECTED["views"]["new"])
+            self.assertEqual(first, EXPECTED)
+
+
+if __name__ == "__main__":
+    unittest.main()
