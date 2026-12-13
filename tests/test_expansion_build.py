@@ -13,7 +13,7 @@ class ExpansionBuildTests(unittest.TestCase):
             "subjects": ["cs.AI", "stat.ML"], "checked_at": "2026-12-11T00:00:00Z"}}}
         upgraded = upgrade_legacy(old)
         self.assertEqual(old["schema"], 6)
-        self.assertEqual(upgraded["schema"], 7)
+        self.assertEqual(upgraded["schema"], 8)
         self.assertEqual(upgraded["aliases"], {})
         paper = upgraded["papers"]["2612.00001"]
         self.assertEqual(paper["source"], "arxiv")
@@ -21,9 +21,23 @@ class ExpansionBuildTests(unittest.TestCase):
         self.assertEqual(paper["pdf"], "https://arxiv.org/pdf/2612.00001.pdf")
         self.assertEqual(paper["fields"], ["computing", "math-stat"])
         self.assertIsNone(paper["venue"])
+        self.assertIsNone(paper["lobsters"])
+        self.assertFalse(paper["retracted"])
 
-    def test_schema_seven_upgrade_is_idempotent(self):
-        doc = {"schema": 7, "aliases": {"doi:old": "doi:new"}, "papers": {}}
+    def test_schema_seven_upgrade_adds_v8_defaults(self):
+        old = {"schema": 7, "aliases": {"doi:old": "doi:new"},
+               "papers": {"2612.00001": {"source": "arxiv"}},
+               "views": {"new": {"feeds": {}}}}
+        upgraded = upgrade_legacy(old)
+        self.assertEqual(old["schema"], 7)
+        self.assertEqual(upgraded["schema"], 8)
+        self.assertEqual(old["aliases"], {"doi:old": "doi:new"})
+        self.assertIsNone(upgraded["papers"]["2612.00001"]["lobsters"])
+        self.assertFalse(upgraded["papers"]["2612.00001"]["retracted"])
+        self.assertEqual(set(upgraded["views"]["new"]["feeds"]), {"osf", "pubmed", "europepmc"})
+
+    def test_schema_eight_upgrade_is_idempotent(self):
+        doc = {"schema": 8, "aliases": {"doi:old": "doi:new"}, "papers": {}}
         self.assertEqual(upgrade_legacy(doc), doc)
         self.assertEqual(doc["aliases"], {"doi:old": "doi:new"})
 
@@ -90,8 +104,8 @@ class ExpansionBuildTests(unittest.TestCase):
             "doi:10.5555/old": [{"id": "old", "points": 80, "created": int((base - timedelta(hours=1)).timestamp())}],
             "doi:10.5555/flat": [{"id": "flat", "points": 10, "created": int((base - timedelta(hours=1)).timestamp())}],
             "doi:10.5555/mover": [{"id": "mover", "points": 2, "created": int((base + timedelta(seconds=1)).timestamp())}],
-        }, "bsky": None}
-        history = {"hn": [{"at": _stamp(base), "points": {"flat": 10}}], "bsky": []}
+        }, "lobsters": None, "bsky": None}
+        history = {"hn": [{"at": _stamp(base), "points": {"flat": 10}}], "lobsters": [], "bsky": []}
         selected = {"T": NOW, "Bhot": base, "Bday": base}
         samples = {base: {"paper": 1}, NOW: {"paper": 2}}
         self.assertEqual(_eligible_doi_candidates(stories, history, selected, samples, None, 6),
@@ -301,7 +315,7 @@ class ExpansionBuildTests(unittest.TestCase):
         validate(doc)
         public_doc, state_doc = update.split_artifact(doc)
         self.assertEqual(state_doc["alias_evidence"], doc["alias_evidence"])
-        self.assertEqual(public_doc["schema"], 7)
+        self.assertEqual(public_doc["schema"], 8)
 
     def test_resolve_dois_openalex_enrichment_and_failure_fallback(self):
         import json

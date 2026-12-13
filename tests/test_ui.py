@@ -28,8 +28,8 @@ def _extract_script(html: str) -> str:
     return match.group(1)
 
 
-def _schema7_public_fixture() -> dict:
-    """Build a minimal valid schema-7 public fixture from expected.json."""
+def _schema8_public_fixture() -> dict:
+    """Build a minimal valid schema-8 public fixture from expected.json."""
     base = json.loads(EXPECTED_JSON.read_text())
     papers = {}
     for pid, p in base["papers"].items():
@@ -41,6 +41,7 @@ def _schema7_public_fixture() -> dict:
             "submitted_at": p["submitted_at"],
             "code": p["code"],
             "hn": p["hn"],
+            "lobsters": p["lobsters"],
             "bsky": p["bsky"],
             "openreview": {"forum": p["openreview"]["forum"], "venue": p["openreview"]["venue"]} if p["openreview"] else None,
             "s2": {k: v for k, v in p["s2"].items() if k != "checked"} if p["s2"] else None,
@@ -49,6 +50,7 @@ def _schema7_public_fixture() -> dict:
             "pdf": f"https://arxiv.org/pdf/{pid}.pdf",
             "fields": ["computing"],
             "venue": None,
+            "retracted": p["retracted"],
         }
     long_doi = "doi:10.1101/2026.12.13.very.long.doi.suffix.with.punctuation.v2"
     journal_doi = "doi:10.1234/journal.not-classified.2026.12.13"
@@ -61,12 +63,13 @@ def _schema7_public_fixture() -> dict:
         "subjects": ["biorxiv:Plant Biology"],
         "version": None,
         "submitted_at": "2026-12-11T10:00:00Z",
-        "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+        "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
         "source": "biorxiv",
         "page": f"https://doi.org/{long_doi[4:]}",
         "pdf": None,
         "fields": ["biology"],
         "venue": None,
+        "retracted": False,
     }
     papers[journal_doi] = {
         "title": "An unclassified journal article",
@@ -74,12 +77,13 @@ def _schema7_public_fixture() -> dict:
         "subjects": [],
         "version": None,
         "submitted_at": "2026-12-11T09:00:00Z",
-        "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+        "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
         "source": "crossref",
         "page": f"https://doi.org/{journal_doi[4:]}",
         "pdf": "https://publisher.example/article.pdf",
         "fields": [],
         "venue": "Example Journal",
+        "retracted": False,
     }
     papers[med_doi] = {
         "title": "A medRxiv clinical study",
@@ -87,12 +91,13 @@ def _schema7_public_fixture() -> dict:
         "subjects": ["crossref:Clinical Medicine", "europepmc:Infectious Diseases", "medrxiv:Public and Global Health"],
         "version": None,
         "submitted_at": "2026-12-11T08:00:00Z",
-        "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+        "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
         "source": "medrxiv",
         "page": f"https://doi.org/{med_doi[4:]}",
         "pdf": None,
         "fields": ["medicine"],
         "venue": None,
+        "retracted": False,
     }
     new_view = copy.deepcopy(base["views"]["new"])
     new_view["feeds"]["biorxiv"] = {
@@ -111,7 +116,7 @@ def _schema7_public_fixture() -> dict:
     }
     new_view["rows"] = ranking.new_rows(new_view["feeds"], aliases)
     return {
-        "schema": 7,
+        "schema": 8,
         "generation": "0" * 32,
         "generated_at": base["generated_at"],
         "source": base["source"],
@@ -128,8 +133,8 @@ def _schema7_public_fixture() -> dict:
 
 
 class UiRegressionTests(unittest.TestCase):
-    def test_schema7_fixture_satisfies_public_contract(self):
-        validate_public(_schema7_public_fixture())
+    def test_schema8_fixture_satisfies_public_contract(self):
+        validate_public(_schema8_public_fixture())
     def test_no_inner_html_or_remote_scripts_fonts_styles(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
         for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
@@ -155,7 +160,7 @@ class UiRegressionTests(unittest.TestCase):
             proc = subprocess.run([node, "--check", tmp.name], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
-    def test_schema7_ui_validation_hashes_and_aliases(self):
+    def test_schema8_ui_validation_hashes_and_aliases(self):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")
@@ -170,7 +175,7 @@ class UiRegressionTests(unittest.TestCase):
         idx = script.rfind("})();")
         self.assertGreater(idx, 0)
         instrumented = script[:idx] + hook + "\n})();"
-        fixture = _schema7_public_fixture()
+        fixture = _schema8_public_fixture()
         runner = r"""
 const assert = require('assert');
 const fs = require('fs');
@@ -210,7 +215,7 @@ globalThis.setInterval = () => 0;
 eval(fs.readFileSync(process.argv[3], 'utf8'));
 const ui = globalThis.__ui;
 
-assert.strictEqual(ui.validDoc(fixture), true, 'Valid schema-7 fixture should pass validDoc');
+assert.strictEqual(ui.validDoc(fixture), true, 'Valid schema-8 fixture should pass validDoc');
 
 // Crossref, Europe PMC, general bioRxiv/medRxiv subjects, and [] for unclassified journal
 const basePaper = fixture.papers['doi:10.1234/journal.not-classified.2026.12.13'];
@@ -219,6 +224,8 @@ assert.strictEqual(ui.validPaper({ ...basePaper, source: 'crossref', subjects: [
 assert.strictEqual(ui.validPaper({ ...basePaper, source: 'europepmc', subjects: ['europepmc:Clinical Medicine'] }), true);
 assert.strictEqual(ui.validPaper({ ...basePaper, source: 'biorxiv', subjects: ['biorxiv:Plant Biology'] }), true);
 assert.strictEqual(ui.validPaper({ ...basePaper, source: 'medrxiv', subjects: ['medrxiv:Public and Global Health'] }), true);
+assert.strictEqual(ui.validPaper({ ...basePaper, source: 'osf', subjects: ['osf:Psychology'] }), true);
+assert.strictEqual(ui.validPaper({ ...basePaper, source: 'pubmed', subjects: ['pubmed:Nature'] }), true);
 
 // Reject empty arXiv subjects, malformed non-arXiv subjects, unsafe URLs, cycles, invalid IDs
 assert.strictEqual(ui.validPaper({ ...fixture.papers['2612.00001'], subjects: [] }), false);
@@ -226,6 +233,8 @@ assert.strictEqual(ui.validPaper({ ...basePaper, subjects: ['crossref:'] }), fal
 assert.strictEqual(ui.validPaper({ ...basePaper, subjects: ['crossref: leading'] }), false);
 assert.strictEqual(ui.validPaper({ ...basePaper, page: 'javascript:alert(1)' }), false);
 assert.strictEqual(ui.validPaper({ ...basePaper, pdf: 'http://insecure.example/a.pdf' }), false);
+assert.strictEqual(ui.validPaper({ ...basePaper, retracted: 'no' }), false);
+assert.strictEqual(ui.validPaper({ ...basePaper, lobsters: { id: 'ABC', points: 1, comments: 0 } }), false);
 
 assert.strictEqual(ui.validId('2612.00001'), true);
 assert.strictEqual(ui.validId('doi:10.1101/2026.12.13.very.long.doi.v2'), true);
@@ -375,7 +384,7 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
         idx = script.rfind("})();")
         self.assertGreater(idx, 0)
         instrumented = script[:idx] + hook + "\n})();"
-        fixture = _schema7_public_fixture()
+        fixture = _schema8_public_fixture()
         runner = r"""
 const assert = require('assert');
 const fs = require('fs');
@@ -482,7 +491,7 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
         idx = script.rfind("})();")
         self.assertGreater(idx, 0)
         instrumented = script[:idx] + hook + "\n})();"
-        fixture = _schema7_public_fixture()
+        fixture = _schema8_public_fixture()
         runner = r"""
 const assert = require('assert');
 const fs = require('fs');
@@ -686,7 +695,7 @@ for (const [hash, expectedActiveLabel] of [
         idx = script.rfind("})();")
         self.assertGreater(idx, 0)
         instrumented = script[:idx] + hook + "\n})();"
-        fixture = _schema7_public_fixture()
+        fixture = _schema8_public_fixture()
         runner = r"""
 const assert = require('assert');
 const fs = require('fs');

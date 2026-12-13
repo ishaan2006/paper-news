@@ -1,8 +1,9 @@
 import json
 import unittest
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
-from scripts.europe_pmc_pilot import PAGE_SIZE, coverage, fetch_day
+from scripts.europe_pmc_pilot import PAGE_SIZE, coverage, fetch_day, fetch_epmc_feed
 
 
 def row(id, server="Research Square", doi=None, indexed="2026-12-13", posted="2026-12-12"):
@@ -78,6 +79,66 @@ class EuropePmcPilotTests(unittest.TestCase):
         self.assertTrue(result["complete"])
         self.assertEqual(result["hit_count"], 1)
         self.assertEqual(len(result["papers"]), 1)
+
+
+    def test_feed_maps_research_square_and_preprints_org_allowlist(self):
+        now = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+
+        def get(url):
+            params = parse_qs(urlsplit(url).query)
+            self.assertIn("SRC:PPR AND FIRST_PDATE:2026-12-13", params["query"][0])
+            self.assertIn('PUBLISHER:"Research Square"', params["query"][0])
+            return page([
+                {"id": "PPR1", "source": "PPR", "doi": "10.21203/rs.3.rs-1/v1",
+                 "title": "Research Square preprint", "firstPublicationDate": "2026-12-13",
+                 "bookOrReportDetails": {"publisher": "Research Square"},
+                 "authorString": "Ada Lovelace, Sam Xu.",
+                 "fullTextUrlList": {"fullTextUrl": [
+                     {"documentStyle": "pdf", "url": "https://example.org/paper.pdf"},
+                     {"documentStyle": "html", "url": "https://example.org/paper"},
+                 ]},
+                 "keywordList": {"keyword": [" psychology ", "cognitive"]},
+                 "meshHeadingList": {"meshHeading": [{"descriptorName": "Neuroscience"}]}},
+                {"id": "PPR2", "source": "PPR", "doi": "10.20944/preprints202612.0001.v1",
+                 "title": "Preprints.org study", "firstPublicationDate": "2026-12-12",
+                 "bookOrReportDetails": {"publisher": "Preprints.org"}},
+                {"id": "PPR3", "source": "PPR", "doi": "10.1000/other",
+                 "title": "Other server", "firstPublicationDate": "2026-12-13",
+                 "bookOrReportDetails": {"publisher": "bioRxiv"}},
+            ], 3, None)
+
+        complete, items, dates, metadata = fetch_epmc_feed(get, "2026-12-13", now)
+        self.assertTrue(complete)
+        rs = "doi:10.21203/rs.3.rs-1/v1"
+        ppr = "doi:10.20944/preprints202612.0001.v1"
+        self.assertEqual(set(items), {rs, ppr})
+        self.assertEqual(dates[rs], "2026-12-13")
+        self.assertEqual(metadata[rs]["authors"], "Ada Lovelace, Sam Xu")
+        self.assertEqual(metadata[rs]["subjects"],
+                         ["europepmc:Neuroscience", "europepmc:cognitive", "europepmc:psychology"])
+        self.assertEqual(metadata[rs]["fields"], ["biology", "medicine"])
+        self.assertEqual(metadata[rs]["venue"], "Research Square")
+        self.assertEqual(metadata[rs]["page"], "https://example.org/paper")
+        self.assertEqual(metadata[rs]["pdf"], "https://example.org/paper.pdf")
+        self.assertEqual(metadata[rs]["submitted_at"], "2026-12-13T00:00:00Z")
+        self.assertEqual(metadata[ppr]["venue"], "Preprints.org")
+
+        self.assertEqual(fetch_epmc_feed(lambda _url: (503, {}, b""), "2026-12-13", now),
+                         (False, {}, {}, {}))
+
+        def capped(url):
+            params = parse_qs(urlsplit(url).query)
+            rows = [{"id": "PPR1", "source": "PPR", "doi": "10.1000/one",
+                     "title": "One", "firstPublicationDate": "2026-12-13",
+                     "bookOrReportDetails": {"publisher": "Research Square"}},
+                    {"id": "PPR2", "source": "PPR", "doi": "10.1000/two",
+                     "title": "Two", "firstPublicationDate": "2026-12-13",
+                     "bookOrReportDetails": {"publisher": "Research Square"}}]
+            return page(rows, 2, "next")
+
+        complete, items, _dates, _metadata = fetch_epmc_feed(capped, "2026-12-13", now, max_items=1)
+        self.assertTrue(complete)
+        self.assertEqual(len(items), 1)
 
 
 if __name__ == "__main__":

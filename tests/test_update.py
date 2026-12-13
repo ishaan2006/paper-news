@@ -124,6 +124,9 @@ class UpdateIntegrationTests(unittest.TestCase):
                     return fake_get(url)
                 if url == META:
                     return fake_get(url)
+                if url.startswith(("https://lobste.rs/", "https://api.osf.io/", "https://eutils.ncbi.nlm.nih.gov/",
+                                   "https://www.ebi.ac.uk/", "https://api.openalex.org/")):
+                    return fake_get(url)
                 raise AssertionError(f"Unexpected GET {url}")
             return get
 
@@ -363,7 +366,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(second["history"]["hn"], first["history"]["hn"])
         cold = _build(get=_fail_prefixes(HN, BSKY))
         self.assertTrue(all(p["hn"] is None for p in cold["papers"].values()))
-        self.assertEqual(cold["history"], {"hn": [], "bsky": []})
+        self.assertEqual(cold["history"], {"hn": [], "lobsters": [{"at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "points": {}}], "bsky": []})
         for name, order in (("hot", ["2612.00008", "2612.00001", "2612.00003", "2612.00002"]),
                             ("24h", ["2612.00002", "2612.00008", "2612.00001", "2612.00003"])):
             self.assertEqual([row["id"] for row in cold["views"][name]["rows"]], order)
@@ -438,11 +441,35 @@ class UpdateIntegrationTests(unittest.TestCase):
             path = Path(tmp) / "data.json"
             path.write_text(json.dumps(legacy))
             upgraded = _read_previous(path, fake_get, NOW)
-        self.assertEqual(upgraded["schema"], 7)
+        self.assertEqual(upgraded["schema"], 8)
         self.assertEqual(upgraded["history"], EXPECTED["history"])
         self.assertEqual(upgraded["aliases"], {})
         self.assertEqual(upgraded["views"]["new"]["feeds"]["biorxiv"]["status"], "unavailable")
         self.assertTrue(all(p["s2"] is None for p in upgraded["papers"].values()))
+
+    def test_schema_7_public_pair_upgrades_to_schema_8(self):
+        from scripts import update
+        pub_doc, state_doc = update.split_artifact(EXPECTED)
+        pub_doc["schema"] = 7
+        pub_doc["weights"] = {"hf": 1.0, "hn": 0.8, "bsky": 0.5}
+        for paper in pub_doc["papers"].values():
+            del paper["lobsters"], paper["retracted"]
+        for feed in ("osf", "pubmed", "europepmc"):
+            pub_doc["views"]["new"]["feeds"].pop(feed)
+        state_doc["schema"] = 7
+        state_doc["history"].pop("lobsters")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.json"
+            (Path(tmp) / "state.json").write_text(json.dumps(state_doc))
+            path.write_text(json.dumps(pub_doc))
+            upgraded = update._read_previous(path, fake_get, NOW)
+        self.assertEqual(upgraded["schema"], 8)
+        self.assertEqual(upgraded["weights"], update.ranking.WEIGHTS)
+        self.assertEqual(upgraded["history"]["lobsters"], [])
+        self.assertTrue(all(p["retracted"] is False and p["lobsters"] is None
+                            for p in upgraded["papers"].values()))
+        for feed in ("osf", "pubmed", "europepmc"):
+            self.assertEqual(upgraded["views"]["new"]["feeds"][feed]["status"], "unavailable")
 
     def test_openreview_is_checked_once_per_day_and_capped(self):
         first = _build()
@@ -669,7 +696,7 @@ class UpdateIntegrationTests(unittest.TestCase):
 
             # Missing companion state: carries views on feed/history outage and never invents HN gains for old stories.
             no_state_prev = update._read_previous(pub_path, fake_get, NOW)
-            self.assertEqual(no_state_prev["history"], {"hn": [], "bsky": []})
+            self.assertEqual(no_state_prev["history"], {"hn": [], "lobsters": [], "bsky": []})
             carried = _build(no_state_prev, _fail_prefixes(COMMITS, ATOM), NOW + dt.timedelta(hours=4))
             for name in ("hot", "24h"):
                 self.assertEqual(carried["views"][name], _status_view(EXPECTED["views"][name]))
@@ -684,7 +711,7 @@ class UpdateIntegrationTests(unittest.TestCase):
             bad_state["generation"] = "f" * 32
             state_path.write_text(json.dumps(bad_state), encoding="utf-8")
             mismatched_prev = update._read_previous(pub_path, fake_get, NOW)
-            self.assertEqual(mismatched_prev["history"], {"hn": [], "bsky": []})
+            self.assertEqual(mismatched_prev["history"], {"hn": [], "lobsters": [], "bsky": []})
             live_mismatched = _build(mismatched_prev, shifted_get, later)
             self.assertEqual(live_mismatched["views"]["hot"]["status"], "ok")
             hot_rows_mismatched = {row["id"]: row for row in live_mismatched["views"]["hot"]["rows"]}

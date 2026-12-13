@@ -65,6 +65,8 @@ Review a week of results with counts of eligible papers per field and source, po
 | 3. Preprint and journal duplicates | Persist the alias map, reconcile existing Saved IDs and consolidate social readings by stable story/post ID. | A paper first observed under its journal DOI still opens from Saved after a preprint match. A post linking both versions produces one scored row and one gain. Delayed or conflicting evidence and rerunning a build have fixture coverage. |
 | 4. Additional feeds | Pilot Europe PMC with a server allowlist and daily cursor traversal. Consider OSF next for psychology and social science. Decide on Research Square after measuring overlap, volume and payload. | Report unique new works, DOI coverage, indexing lag and duplicate rate for each candidate. An interrupted cursor traversal preserves the last complete feed. |
 
+**Shipped 13 December 2026 (schema 8).** Phase 4 landed beyond the original pilot. New now adds OSF Preprints (PsyArXiv, SocArXiv, EdArXiv), PubMed preprints and flagship journal articles, and Europe PMC Research Square/Preprints.org records. Europe PMC stays server-filtered and capped at three cursor pages (≤150 items) per day. Attention adds Lobste.rs alongside HN and Bluesky, and DOI papers carry an OpenAlex `retracted` integrity flag that never affects ranking. ChemRxiv, SSRN, PubPeer, Mastodon and Crossref Event Data remain out of scope for the reasons recorded above.
+
 For each release, run the existing test suite, validate the generated artifacts, and build twice from the same fixture to exercise history and carryover. Use two successive live snapshots to check freshness, elapsed time, request counts and compressed payload. The current build relies on Hugging Face snapshots to establish the ranked windows. Preserve its carryover behavior on outage during the initial expansion.
 
 ## Operating budgets
@@ -75,7 +77,8 @@ The deployed schema-6 snapshot generated at 08:15:43 UTC on 13 December containe
 |---|---|
 | arXiv and Hugging Face | Retain the existing budgets. Up to 20 arXiv feeds and 25 Atom batches before retries. |
 | bioRxiv and medRxiv | Start with 20 pages per server per build, including date overlap. Record cap hits and resume or retry incomplete editions. A two-day catch-up at the observed volume would take 25 calls across both servers. |
-| HN and Bluesky | One HN query and two Bluesky queries (latest and top) per enabled domain. Eight domains including arXiv and doi.org would take 8 + 16 logical requests before retries. Assess the resolution rate before enabling each publisher. |
+| OSF, PubMed and Europe PMC | Three OSF provider queries (≤25 items each), one PubMed esearch plus one esummary (≤100 IDs), and up to three Europe PMC cursor pages (≤150 items) per day. |
+| HN, Lobste.rs and Bluesky | One HN query and two Bluesky queries (latest and top) per enabled domain, plus six Lobste.rs category/listing queries. Eight domains including arXiv and doi.org would take 8 + 6 + 16 logical requests before retries. Assess the resolution rate before enabling each publisher. |
 | Crossref | Up to 30 uncached DOI candidates. Cache successful metadata for seven days and defer excess candidates. Use the public API initially. Contact information for its polite pool is optional. |
 | OpenReview and Semantic Scholar | Up to 20 title checks and one batch of up to 500 IDs, respectively, before transport retries. |
 

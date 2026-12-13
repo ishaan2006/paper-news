@@ -195,6 +195,16 @@ def fake_get(url):
     elif url.startswith(OPENREVIEW + "?"):
         query = parse_qs(urlsplit(url).query)
         data = {"notes": openreview_notes(query["term"][0].strip('"')), "count": 0}
+    elif url.startswith("https://lobste.rs/"):
+        data = []
+    elif url.startswith("https://api.osf.io/v2/preprints/?"):
+        data = {"data": []}
+    elif url.startswith("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?"):
+        data = {"esearchresult": {"idlist": []}}
+    elif url.startswith("https://www.ebi.ac.uk/europepmc/webservices/rest/search?"):
+        data = {"hitCount": 0, "resultList": {"result": []}, "nextCursorMark": None}
+    elif url.startswith("https://api.openalex.org/works?"):
+        data = {"results": []}
     elif url.startswith(ATOM + "?"):
         query = parse_qs(urlsplit(url).query)
         ids = query["id_list"][0].split(",")
@@ -213,7 +223,12 @@ class Contract(unittest.TestCase):
         doc = EXPECTED
         self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertEqual(set(doc["papers"]), {A, B, C, E, F, H})
-        self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES + ("biorxiv", "medrxiv"))
+        self.assertEqual(tuple(doc["views"]["new"]["feeds"]),
+                         ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc"))
+        for source in ("osf", "pubmed", "europepmc"):
+            self.assertEqual(doc["views"]["new"]["feeds"][source]["status"], "quiet")
+            self.assertEqual(doc["views"]["new"]["feeds"][source]["date"], None)
+            self.assertEqual(doc["views"]["new"]["feeds"][source]["items"], {})
         self.assertEqual(doc["papers"][A]["hn"], {"id": "9001", "points": 42, "comments": 17})
         self.assertEqual(doc["papers"][B]["hn"], {"id": "9003", "points": 3, "comments": 1})
         self.assertEqual(doc["papers"][E]["hn"], {"id": "9007", "points": 25, "comments": 3})
@@ -231,6 +246,9 @@ class Contract(unittest.TestCase):
                                                   "influential": None, "tldr": None})
         self.assertIsNone(doc["papers"][F]["s2"])  # New-only papers are not looked up
         self.assertEqual(len(doc["history"]["bsky"][0]["points"]), 5)
+        self.assertEqual(doc["history"]["lobsters"], [{"at": doc["generated_at"], "points": {}}])
+        self.assertFalse(any(p["retracted"] for p in doc["papers"].values()))
+        self.assertIsNone(doc["papers"][A]["lobsters"])
         self.assertEqual(doc["history"]["hn"], [{"at": doc["generated_at"], "points": {
             "9001": 42, "9002": 5, "9003": 3, "9006": 7, "9007": 25}}])
         for url in (RSS+"cs", RSS+"stat", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):

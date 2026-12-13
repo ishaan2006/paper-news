@@ -107,7 +107,7 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(doc)
 
-    def test_schema_7_doi_subjects_and_unclassified_journals(self):
+    def test_schema_8_doi_subjects_and_unclassified_journals(self):
         doc = copy.deepcopy(FIXTURE)
         bio_doi = "doi:10.1101/2026.12.10.100001"
         med_doi = "doi:10.1101/2026.12.10.200001"
@@ -117,32 +117,32 @@ class ValidationTests(unittest.TestCase):
         doc["papers"][bio_doi] = {
             "title": "Bio Preprint", "authors": "A Author", "subjects": ["biorxiv:neuroscience"],
             "version": 1, "submitted_at": "2026-12-10T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
-            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
             "source": "biorxiv", "page": "https://www.biorxiv.org/content/10.1101/2026.12.10.100001v1",
             "pdf": "https://www.biorxiv.org/content/10.1101/2026.12.10.100001v1.full.pdf",
-            "fields": ["biology"], "venue": None,
+            "fields": ["biology"], "venue": None, "retracted": False,
         }
         doc["papers"][med_doi] = {
             "title": "Med Preprint", "authors": "B Author", "subjects": ["medrxiv:infectious-diseases"],
             "version": 1, "submitted_at": "2026-12-11T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
-            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
             "source": "medrxiv", "page": "https://www.medrxiv.org/content/10.1101/2026.12.10.200001v1",
             "pdf": "https://www.medrxiv.org/content/10.1101/2026.12.10.200001v1.full.pdf",
-            "fields": ["medicine"], "venue": None,
+            "fields": ["medicine"], "venue": None, "retracted": False,
         }
         doc["papers"][journal_doi] = {
             "title": "Journal Article", "authors": "C Author", "subjects": ["crossref:multidisciplinary"],
             "version": None, "submitted_at": "2026-12-11T00:00:00Z", "checked_at": "2026-12-11T16:17:00Z",
-            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
             "source": "crossref", "page": "https://doi.org/10.1038/s41586-026-00001-0",
-            "pdf": None, "fields": [], "venue": "Nature",
+            "pdf": None, "fields": [], "venue": "Nature", "retracted": False,
         }
         doc["papers"][plain_journal_doi] = {
             "title": "Unclassified Journal", "authors": "", "subjects": [],
             "version": None, "submitted_at": None, "checked_at": "2026-12-11T16:17:00Z",
-            "code": None, "hn": None, "bsky": None, "openreview": None, "s2": None,
+            "code": None, "hn": None, "lobsters": None, "bsky": None, "openreview": None, "s2": None,
             "source": "crossref", "page": "https://doi.org/10.5555/unclassified-journal",
-            "pdf": None, "fields": [], "venue": "Journal of Things",
+            "pdf": None, "fields": [], "venue": "Journal of Things", "retracted": False,
         }
 
         aliased_doi = "doi:10.1038/s41586-026-00002-1"
@@ -178,6 +178,16 @@ class ValidationTests(unittest.TestCase):
         bad_arxiv["papers"]["2612.00001"]["subjects"] = []
         with self.assertRaises(ValueError):
             validate(bad_arxiv)
+
+        bad_retracted = copy.deepcopy(doc)
+        bad_retracted["papers"][bio_doi]["retracted"] = "yes"
+        with self.assertRaises(ValueError):
+            validate(bad_retracted)
+
+        bad_lobsters = copy.deepcopy(doc)
+        bad_lobsters["papers"][bio_doi]["lobsters"] = {"id": "ABCD", "points": 1, "comments": 0}
+        with self.assertRaises(ValueError):
+            validate(bad_lobsters)
 
     def test_public_state_and_pair_validation(self):
         pub, state = split_artifact(FIXTURE)

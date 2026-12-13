@@ -1,5 +1,5 @@
 {
-  "schema": 7,
+  "schema": 8,
   "generated_at": "2026-12-11T16:17:00Z",
   "source": "archive",
   "hot_hours": 6,
@@ -7,6 +7,7 @@
   "weights": {
     "hf": 1.0,
     "hn": 0.8,
+    "lobsters": 0.6,
     "bsky": 0.5
   },
   "history": {
@@ -20,6 +21,12 @@
           "9006": 7,
           "9007": 25
         }
+      }
+    ],
+    "lobsters": [
+      {
+        "at": "2026-12-11T16:17:00Z",
+        "points": {}
       }
     ],
     "bsky": [
@@ -50,6 +57,16 @@
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
       "code": "https://github.com/example/index",
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00001",
+      "pdf": "https://arxiv.org/pdf/2612.00001.pdf",
+      "fields": [
+        "computing",
+        "math-stat"
+      ],
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
       "hn": {
         "id": "9001",
         "points": 42,
@@ -67,15 +84,7 @@
         "citations": 12,
         "influential": 3,
         "tldr": "A fast index for search."
-      },
-      "source": "arxiv",
-      "page": "https://arxiv.org/abs/2612.00001",
-      "pdf": "https://arxiv.org/pdf/2612.00001.pdf",
-      "fields": [
-        "computing",
-        "math-stat"
-      ],
-      "venue": null
+      }
     },
     "2612.00002": {
       "title": "Earlier Peak",
@@ -87,6 +96,15 @@
       "submitted_at": "2026-12-03T12:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null,
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00002",
+      "pdf": "https://arxiv.org/pdf/2612.00002.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
       "hn": {
         "id": "9003",
         "points": 3,
@@ -107,14 +125,7 @@
         "citations": 0,
         "influential": 0,
         "tldr": null
-      },
-      "source": "arxiv",
-      "page": "https://arxiv.org/abs/2612.00002",
-      "pdf": "https://arxiv.org/pdf/2612.00002.pdf",
-      "fields": [
-        "computing"
-      ],
-      "venue": null
+      }
     },
     "2612.00003": {
       "title": "Newly Tracked",
@@ -126,6 +137,15 @@
       "submitted_at": "2026-12-04T09:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null,
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00003",
+      "pdf": "https://arxiv.org/pdf/2612.00003.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
       "hn": null,
       "bsky": {
         "post": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/3aaaaaaaaaac2",
@@ -142,14 +162,7 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      },
-      "source": "arxiv",
-      "page": "https://arxiv.org/abs/2612.00003",
-      "pdf": "https://arxiv.org/pdf/2612.00003.pdf",
-      "fields": [
-        "computing"
-      ],
-      "venue": null
+      }
     },
     "2612.00005": {
       "title": "Untallied <paper>",
@@ -161,6 +174,15 @@
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null,
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00005",
+      "pdf": "https://arxiv.org/pdf/2612.00005.pdf",
+      "fields": [
+        "computing"
+      ],
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
       "hn": {
         "id": "9007",
         "points": 25,
@@ -181,14 +203,7 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      },
-      "source": "arxiv",
-      "page": "https://arxiv.org/abs/2612.00005",
-      "pdf": "https://arxiv.org/pdf/2612.00005.pdf",
-      "fields": [
-        "computing"
-      ],
-      "venue": null
+      }
     },
     "2612.00006": {
       "title": "Across Fields",
@@ -200,17 +215,19 @@
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null,
-      "hn": null,
-      "bsky": null,
-      "openreview": null,
-      "s2": null,
       "source": "arxiv",
       "page": "https://arxiv.org/abs/2612.00006",
       "pdf": "https://arxiv.org/pdf/2612.00006.pdf",
       "fields": [
         "math-stat"
       ],
-      "venue": null
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
+      "hn": null,
+      "bsky": null,
+      "openreview": null,
+      "s2": null
     },
     "2612.00008": {
       "title": "Beyond CS",
@@ -222,6 +239,15 @@
       "submitted_at": "2026-12-04T09:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null,
+      "source": "arxiv",
+      "page": "https://arxiv.org/abs/2612.00008",
+      "pdf": "https://arxiv.org/pdf/2612.00008.pdf",
+      "fields": [
+        "math-stat"
+      ],
+      "venue": null,
+      "lobsters": null,
+      "retracted": false,
       "hn": null,
       "bsky": {
         "post": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/3aaaaaaaaaah2",
@@ -238,14 +264,7 @@
         "citations": null,
         "influential": null,
         "tldr": null
-      },
-      "source": "arxiv",
-      "page": "https://arxiv.org/abs/2612.00008",
-      "pdf": "https://arxiv.org/pdf/2612.00008.pdf",
-      "fields": [
-        "math-stat"
-      ],
-      "venue": null
+      }
     }
   },
   "views": {
@@ -526,15 +545,36 @@
         "biorxiv": {
           "status": "quiet",
           "date": null,
-          "dates": {},
           "items": {},
+          "dates": {},
           "checked_at": "2026-12-11T16:17:00Z"
         },
         "medrxiv": {
           "status": "quiet",
           "date": null,
-          "dates": {},
           "items": {},
+          "dates": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "osf": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "dates": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "pubmed": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "dates": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "europepmc": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "dates": {},
           "checked_at": "2026-12-11T16:17:00Z"
         }
       },

@@ -10,10 +10,10 @@ _ID = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z", re.ASCII)
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
 _SAFE_COUNT = 9_007_199_254_740_991
 _FIELDS = {"computing", "math-stat", "physics", "biology", "medicine", "economics", "engineering"}
-_SOURCES = {"arxiv", "biorxiv", "medrxiv", "crossref", "europepmc"}
+_SOURCES = {"arxiv", "biorxiv", "medrxiv", "crossref", "europepmc", "osf", "pubmed"}
 _DOI = re.compile(r"doi:10\.[0-9]{4,9}/[\x21-\x7e]+\Z", re.ASCII)
-_FEEDS = tuple(ARCHIVES) + ("biorxiv", "medrxiv")
-_NON_ARXIV_PREFIXES = ("biorxiv:", "medrxiv:", "crossref:", "europepmc:")
+_FEEDS = tuple(ARCHIVES) + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+_NON_ARXIV_PREFIXES = ("biorxiv:", "medrxiv:", "crossref:", "europepmc:", "osf:", "pubmed:")
 _GENERATION = re.compile(r"[0-9a-f]{16,64}\Z", re.ASCII)
 
 
@@ -80,7 +80,8 @@ def _plain(value, where, empty=False):
 
 
 def _paper(record, paper_id, generated, internal=False):
-    keys = ("title", "authors", "subjects", "version", "submitted_at", "code", "hn", "bsky", "openreview", "s2", "source", "page", "pdf", "fields", "venue")
+    keys = ("title", "authors", "subjects", "version", "submitted_at", "code", "hn", "lobsters", "bsky",
+            "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
     if internal: keys += ("checked_at",)
     _keys(record, keys, f"papers[{paper_id}]")
     s2 = record["s2"]
@@ -122,6 +123,15 @@ def _paper(record, paper_id, generated, internal=False):
             _fail(f"papers[{paper_id}].hn.id must be an HN item number")
         _count(hn["points"], f"papers[{paper_id}].hn.points")
         _count(hn["comments"], f"papers[{paper_id}].hn.comments")
+    lobsters = record["lobsters"]
+    if lobsters is not None:
+        _keys(lobsters, ("id", "points", "comments"), f"papers[{paper_id}].lobsters")
+        if not isinstance(lobsters["id"], str) or not re.fullmatch(r"[a-z0-9]{4,16}", lobsters["id"], re.ASCII):
+            _fail(f"papers[{paper_id}].lobsters.id must be a Lobste.rs story ID")
+        _count(lobsters["points"], f"papers[{paper_id}].lobsters.points")
+        _count(lobsters["comments"], f"papers[{paper_id}].lobsters.comments")
+    if not isinstance(record["retracted"], bool):
+        _fail(f"papers[{paper_id}].retracted must be a boolean")
     _plain(record["title"], f"papers[{paper_id}].title")
     _plain(record["authors"], f"papers[{paper_id}].authors", empty=True)
     source = record["source"]
@@ -243,7 +253,9 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
 
 
 _BSKY_POST = re.compile(r"did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})/[a-z2-7]{13}\Z", re.ASCII)
-_STORY_KEY = {"hn": re.compile(r"[1-9][0-9]{0,11}\Z", re.ASCII), "bsky": re.compile(r"[a-z2-7]{12}\Z", re.ASCII)}
+_STORY_KEY = {"hn": re.compile(r"[1-9][0-9]{0,11}\Z", re.ASCII),
+              "lobsters": re.compile(r"[a-z0-9]{4,16}\Z", re.ASCII),
+              "bsky": re.compile(r"[a-z2-7]{12}\Z", re.ASCII)}
 
 
 def _history(history, generated):
@@ -306,8 +318,8 @@ def _new(view, generated, papers, aliases=None):
     _keys(feeds, _FEEDS, "views.new.feeds")
     for source, feed in feeds.items():
         where = f"views.new.feeds.{source}"
-        is_rxiv = source in ("biorxiv", "medrxiv")
-        expected_keys = ("status", "date", "checked_at", "items", "dates") if is_rxiv else ("status", "date", "checked_at", "items")
+        is_dated = source in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+        expected_keys = ("status", "date", "checked_at", "items", "dates") if is_dated else ("status", "date", "checked_at", "items")
         _keys(feed, expected_keys, where)
         status = feed["status"]
         if status not in ("ok", "quiet", "carried", "unavailable"):
@@ -317,7 +329,7 @@ def _new(view, generated, papers, aliases=None):
         items = feed["items"]
         if not isinstance(items, dict):
             _fail(f"{where}.items must be an object")
-        if is_rxiv:
+        if is_dated:
             dates = feed["dates"]
             if not isinstance(dates, dict) or set(dates) != set(items):
                 _fail(f"{where}.dates must match items keys")
@@ -366,7 +378,7 @@ def _new(view, generated, papers, aliases=None):
 
 
 def _validate_body(doc, internal):
-    if type(doc["schema"]) is not int or doc["schema"] != 7:
+    if type(doc["schema"]) is not int or doc["schema"] != 8:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":
@@ -396,7 +408,7 @@ def _validate_body(doc, internal):
 
 
 def validate(doc) -> None:
-    """Raise ValueError unless *doc* satisfies the internal schema-7 contract."""
+    """Raise ValueError unless *doc* satisfies the internal schema-8 contract."""
     _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "weights",
                 "history", "aliases", "alias_evidence", "alias_conflicts", "papers", "views"), "document")
     generated = _validate_body(doc, internal=True)
@@ -409,7 +421,7 @@ def validate(doc) -> None:
 
 
 def validate_public(doc) -> None:
-    """Raise ValueError unless *doc* satisfies the public schema-7 UI contract."""
+    """Raise ValueError unless *doc* satisfies the public schema-8 UI contract."""
     _keys(doc, ("schema", "generation", "generated_at", "source", "hot_hours", "weights",
                 "aliases", "papers", "views"), "document")
     if not isinstance(doc["generation"], str) or not _GENERATION.fullmatch(doc["generation"]):
@@ -418,10 +430,10 @@ def validate_public(doc) -> None:
 
 
 def validate_state(state) -> None:
-    """Raise ValueError unless *state* satisfies the companion state schema-7 contract."""
+    """Raise ValueError unless *state* satisfies the companion state schema-8 contract."""
     _keys(state, ("schema", "generation", "generated_at", "code_checked_at", "history",
                   "alias_evidence", "alias_conflicts", "papers"), "state")
-    if type(state["schema"]) is not int or state["schema"] != 7:
+    if type(state["schema"]) is not int or state["schema"] != 8:
         _fail("unknown state schema")
     if not isinstance(state["generation"], str) or not _GENERATION.fullmatch(state["generation"]):
         _fail("state.generation must be a hex ID")
@@ -446,7 +458,7 @@ def validate_state(state) -> None:
 
 
 def validate_pair(public_doc, state_doc) -> None:
-    """Raise ValueError unless *public_doc* and *state_doc* form a matching schema-7 pair."""
+    """Raise ValueError unless *public_doc* and *state_doc* form a matching schema-8 pair."""
     validate_public(public_doc)
     validate_state(state_doc)
     if public_doc["generation"] != state_doc["generation"]:

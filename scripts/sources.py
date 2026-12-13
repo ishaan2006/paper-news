@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 LOG = logging.getLogger(__name__)
 HUB = "https://huggingface.co"
@@ -24,6 +24,20 @@ OPENREVIEW_URL = "https://api2.openreview.net/notes/search"
 OPENALEX_URL = "https://api.openalex.org/works"
 S2_BATCH_URL = ("https://api.semanticscholar.org/graph/v1/paper/batch"
                 "?fields=externalIds,url,citationCount,influentialCitationCount,tldr")
+LOBSTERS_URLS = (
+    "https://lobste.rs/t/compsci.json",
+    "https://lobste.rs/t/ai.json",
+    "https://lobste.rs/t/security.json",
+    "https://lobste.rs/t/science.json",
+    "https://lobste.rs/hottest.json",
+    "https://lobste.rs/newest.json",
+)
+OSF_PROVIDERS = ("psyarxiv", "socarxiv", "edarxiv")
+_OSF_LABELS = {"psyarxiv": "PsyArXiv", "socarxiv": "SocArXiv", "edarxiv": "EdArXiv"}
+PUBMED_QUERY = ('("preprint"[PT] OR "Nature"[Journal] OR "Science"[Journal] '
+                'OR "Cell"[Journal] OR "N Engl J Med"[Journal] OR "Lancet"[Journal])')
+PUBMED_ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+PUBMED_ESUMMARY_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 HEADERS = {"User-Agent": "PaperNews/1.0", "Accept-Encoding": "identity"}
 LIMITS = {"commits": 4 << 20, "counts": 16 << 20, "xml": 32 << 20,
           "daily": 32 << 20, "code": 128 << 20, "prior": 16 << 20}
@@ -639,27 +653,359 @@ def fetch_crossref(get, key, now):
     return metadata, sorted(set(evidence))
 
 
-def fetch_openalex_subjects(get, keys):
-    """Fetch sorted unique crossref:<name> subjects from OpenAlex primary_topic for canonical doi:... keys."""
+def _safe_https(url):
+    """Return a clean HTTPS URL without whitespace, credentials, or explicit port."""
+    if not isinstance(url, str):
+        return None
+    value = url.strip()
+    if not value.startswith("https://") or any(ch.isspace() for ch in value):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(value)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.port:
+        return None
+    return value
+
+
+def fetch_lobsters(get, now):
+    """Lobste.rs stories linking to supported paper hosts, grouped by canonical paper."""
+    papers, seen, succeeded = {}, set(), 0
+    for url in LOBSTERS_URLS:
+        try:
+            rows = _fetch_json(get, url, LIMITS["daily"])
+            if not isinstance(rows, list):
+                raise ValueError("Lobsters response must be an array")
+            succeeded += 1
+        except (OSError, ValueError) as exc:
+            LOG.warning("Lobsters query failed url=%s error=%s", url, exc)
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            short_id = row.get("short_id")
+            score = row.get("score")
+            comments = row.get("comment_count")
+            created_raw = row.get("created_at")
+            if (not isinstance(short_id, str) or not re.fullmatch(r"[a-z0-9]{4,16}", short_id)
+                    or not isinstance(score, int) or isinstance(score, bool) or score < 0
+                    or not isinstance(comments, int) or isinstance(comments, bool) or comments < 0
+                    or not isinstance(created_raw, str)):
+                continue
+            try:
+                created = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if created.tzinfo is None or created.utcoffset() is None or created > now + timedelta(minutes=5):
+                continue
+            key, server = _domain_url(row.get("url"))
+            if key is None or short_id in seen:
+                continue
+            seen.add(short_id)
+            entry = {"id": short_id, "points": score, "comments": comments,
+                     "created": int(created.timestamp())}
+            if server:
+                entry["server"] = server
+            papers.setdefault(key, []).append(entry)
+    if not succeeded:
+        raise OSError("all Lobsters queries failed")
+    for stories in papers.values():
+        stories.sort(key=lambda x: (-x["points"], -x["comments"], x["id"]))
+    return papers
+
+
+def _osf_authors(item):
+    embeds = item.get("embeds")
+    contributors = embeds.get("contributors") if isinstance(embeds, dict) else None
+    rows = contributors.get("data") if isinstance(contributors, dict) else None
+    if not isinstance(rows, list):
+        return ""
+    names = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        attrs = row.get("attributes") if isinstance(row.get("attributes"), dict) else {}
+        if attrs.get("bibliographic") is False:
+            continue
+        sub_embeds = row.get("embeds") if isinstance(row.get("embeds"), dict) else {}
+        users = sub_embeds.get("users") if isinstance(sub_embeds.get("users"), dict) else {}
+        user_data = users.get("data") if isinstance(users.get("data"), dict) else {}
+        user_attrs = user_data.get("attributes") if isinstance(user_data.get("attributes"), dict) else {}
+        name = None
+        for source_attrs in (user_attrs, attrs):
+            full = source_attrs.get("full_name") or source_attrs.get("name")
+            if isinstance(full, str) and full.strip():
+                name = " ".join(full.split())
+                break
+            given = source_attrs.get("given_name")
+            family = source_attrs.get("family_name")
+            combined = " ".join(" ".join(str(x).split()) for x in (given or "", family or "")).strip()
+            if combined:
+                name = combined
+                break
+        if name:
+            names.append(name)
+    return ", ".join(names)
+
+
+def _osf_subjects(raw):
+    subjects = set()
+    stack = [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            text = node.get("text")
+            if isinstance(text, str):
+                cleaned = " ".join(text.split())
+                if cleaned:
+                    subjects.add("osf:" + cleaned)
+    return sorted(subjects)
+
+
+def fetch_osf_preprints(get, now):
+    """Fetch recent OSF preprints across configured providers, capped at 60 items."""
+    from scripts.paper_ids import doi_key, paper_fields
+    today = now.astimezone(timezone.utc).date()
+    oldest_day = today - timedelta(days=2)
+    stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    succeeded = 0
+    collected = {}
+    for prov in OSF_PROVIDERS:
+        url = ("https://api.osf.io/v2/preprints/?filter[provider]="
+               + urllib.parse.quote(prov, safe="")
+               + "&sort=-date_published&embed=contributors&page[size]=25")
+        try:
+            payload = _fetch_json(get, url, LIMITS["daily"])
+            rows = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("OSF response must contain a data array")
+            succeeded += 1
+        except (OSError, ValueError) as exc:
+            LOG.warning("OSF query failed provider=%s error=%s", prov, exc)
+            continue
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            attrs = item.get("attributes") if isinstance(item.get("attributes"), dict) else {}
+            links = item.get("links") if isinstance(item.get("links"), dict) else {}
+            key = doi_key(attrs.get("doi")) or doi_key(links.get("preprint_doi"))
+            if not key or not key.startswith("doi:") or key in collected:
+                continue
+            title_raw = attrs.get("title")
+            title = " ".join(title_raw.split()) if isinstance(title_raw, str) else ""
+            if not title or len(title) > 1000:
+                continue
+            pub_raw = attrs.get("date_published")
+            if not isinstance(pub_raw, str):
+                continue
+            try:
+                pub_dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if pub_dt.tzinfo is None:
+                pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+            else:
+                pub_dt = pub_dt.astimezone(timezone.utc)
+            if pub_dt > now + timedelta(minutes=5):
+                continue
+            pub_day = pub_dt.date()
+            if pub_day < oldest_day or pub_day > today:
+                continue
+            submitted_dt = min(pub_dt, now).astimezone(timezone.utc).replace(microsecond=0)
+            submitted_at = submitted_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+            page = _safe_https(links.get("html")) or ("https://doi.org/" + urllib.parse.quote(key[4:], safe="/():;._-')"))
+            pdf = _safe_https(links.get("pdf")) or _safe_https(links.get("download"))
+            subjects = _osf_subjects(attrs.get("subjects"))
+            metadata = {
+                "title": title,
+                "authors": _osf_authors(item),
+                "subjects": subjects,
+                "version": None,
+                "submitted_at": submitted_at,
+                "checked_at": stamp,
+                "code": None,
+                "source": "osf",
+                "page": page,
+                "pdf": pdf,
+                "fields": paper_fields(subjects),
+                "venue": _OSF_LABELS.get(prov, prov),
+                "retracted": False,
+            }
+            collected[key] = (pub_day.isoformat(), metadata)
+    if not succeeded:
+        raise OSError("all OSF preprint queries failed")
+    ranked = sorted(collected.items(), key=lambda kv: (kv[1][1]["submitted_at"], kv[0]), reverse=True)[:60]
+    items = {key: "new" for key, _val in ranked}
+    dates = {key: day_str for key, (day_str, _meta) in ranked}
+    metadata_by_doi = {key: meta for key, (_day_str, meta) in ranked}
+    latest = max(dates.values()) if dates else None
+    return latest, items, dates, metadata_by_doi
+
+
+_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+           "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+
+
+def _parse_pubmed_date(raw):
+    if not isinstance(raw, str):
+        return None
+    text = " ".join(raw.split())
+    if not text:
+        return None
+    m = re.fullmatch(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", text)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    m = re.match(r"(\d{4})\s+([A-Za-z]{3})(?:\s+(\d{1,2}))?(?:\b|-)", text)
+    if m:
+        month = _MONTHS.get(m.group(2).lower())
+        if month is None:
+            return None
+        day = int(m.group(3)) if m.group(3) else 1
+        try:
+            return date(int(m.group(1)), month, day)
+        except ValueError:
+            return None
+    m = re.match(r"(\d{4})(?:\b|-)", text)
+    if m:
+        try:
+            return date(int(m.group(1)), 1, 1)
+        except ValueError:
+            return None
+    return None
+
+
+def fetch_pubmed_preprints(get, now):
+    """Fetch recent PubMed preprints and flagship journal articles via E-utilities."""
+    from scripts.paper_ids import doi_key, paper_fields
+    esearch_url = PUBMED_ESEARCH_URL + "?" + urllib.parse.urlencode({
+        "db": "pubmed",
+        "term": PUBMED_QUERY,
+        "reldate": 2,
+        "datetype": "edat",
+        "retmode": "json",
+        "retmax": 100,
+    })
+    search_data = _fetch_json(get, esearch_url, LIMITS["daily"])
+    esearch = search_data.get("esearchresult") if isinstance(search_data, dict) else None
+    idlist = esearch.get("idlist") if isinstance(esearch, dict) else None
+    if not isinstance(idlist, list):
+        raise ValueError("PubMed esearch response must contain an idlist array")
+    uids = []
+    seen_uids = set()
+    for uid in idlist:
+        if isinstance(uid, str):
+            clean = uid.strip()
+            if re.fullmatch(r"[1-9][0-9]{0,15}", clean) and clean not in seen_uids:
+                seen_uids.add(clean)
+                uids.append(clean)
+    if not uids:
+        return None, {}, {}, {}
+    esummary_url = PUBMED_ESUMMARY_URL + "?" + urllib.parse.urlencode({
+        "db": "pubmed",
+        "id": ",".join(uids),
+        "retmode": "json",
+    })
+    summary_data = _fetch_json(get, esummary_url, LIMITS["daily"])
+    result = summary_data.get("result") if isinstance(summary_data, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("PubMed esummary response must contain a result object")
+    today = now.astimezone(timezone.utc).date()
+    stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    items, dates, metadata_by_doi = {}, {}, {}
+    for uid in uids:
+        rec = result.get(uid)
+        if not isinstance(rec, dict):
+            continue
+        articleids = rec.get("articleids")
+        key = None
+        if isinstance(articleids, list):
+            for aid in articleids:
+                if isinstance(aid, dict) and aid.get("idtype") == "doi":
+                    candidate = doi_key(aid.get("value"))
+                    if candidate and candidate.startswith("doi:"):
+                        key = candidate
+                        break
+        if not key or key in metadata_by_doi:
+            continue
+        title_raw = rec.get("title")
+        title = " ".join(title_raw.split()) if isinstance(title_raw, str) else ""
+        if not title or len(title) > 1000:
+            continue
+        pub_day = _parse_pubmed_date(rec.get("epubdate")) or _parse_pubmed_date(rec.get("pubdate"))
+        if pub_day is None:
+            continue
+        day_str = pub_day.isoformat()
+        submitted_at = f"{day_str}T00:00:00Z" if pub_day <= today else None
+        names = []
+        if isinstance(rec.get("authors"), list):
+            for author in rec["authors"]:
+                if not isinstance(author, dict):
+                    continue
+                if author.get("authtype") not in (None, "Author", "CollectiveName"):
+                    continue
+                name = author.get("name")
+                if isinstance(name, str) and name.strip():
+                    names.append(" ".join(name.split()))
+        venue_raw = rec.get("source") or rec.get("fulljournalname")
+        venue = " ".join(venue_raw.split())[:200] if isinstance(venue_raw, str) and venue_raw.strip() else None
+        subjects = sorted({f"pubmed:{venue}"}) if venue else []
+        items[key] = "new"
+        dates[key] = day_str
+        metadata_by_doi[key] = {
+            "title": title,
+            "authors": ", ".join(names),
+            "subjects": subjects,
+            "version": None,
+            "submitted_at": submitted_at,
+            "checked_at": stamp,
+            "code": None,
+            "source": "pubmed",
+            "page": f"https://pubmed.ncbi.nlm.nih.gov/{uid}/",
+            "pdf": None,
+            "fields": paper_fields(subjects),
+            "venue": venue,
+            "retracted": False,
+        }
+    latest = max(dates.values()) if dates else None
+    return latest, items, dates, metadata_by_doi
+
+
+def fetch_openalex_works(get, keys, *, include_retracted=True):
+    """Fetch OpenAlex subjects and retraction status in batches of 50 for DOI or arXiv keys."""
     from scripts.paper_ids import doi_key
     requested = []
     seen = set()
     for key in keys:
-        if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
-            raise ValueError("OpenAlex requires canonical doi:... keys")
+        if not isinstance(key, str):
+            raise ValueError("OpenAlex requires canonical doi:... or arXiv keys")
+        if key.startswith("doi:"):
+            if doi_key(key[4:]) != key:
+                raise ValueError("OpenAlex requires canonical doi:... or arXiv keys")
+            doi_url = "https://doi.org/" + key[4:]
+        elif re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}", key):
+            doi_url = "https://doi.org/10.48550/arXiv." + key
+        else:
+            raise ValueError("OpenAlex requires canonical doi:... or arXiv keys")
         if key not in seen:
             seen.add(key)
-            requested.append(key)
+            requested.append((key, doi_url))
     if not requested:
         return {}
+    select = "doi,primary_topic,is_retracted" if include_retracted else "doi,primary_topic"
     result = {}
     for start in range(0, len(requested), 50):
         batch = requested[start:start + 50]
-        batch_set = set(batch)
+        batch_set = {key for key, _doi_url in batch}
         params = urllib.parse.urlencode({
-            "filter": "doi:" + "|".join("https://doi.org/" + key[4:] for key in batch),
+            "filter": "doi:" + "|".join(doi_url for _key, doi_url in batch),
             "per-page": 50,
-            "select": "doi,primary_topic",
+            "select": select,
         })
         data = _fetch_json(get, OPENALEX_URL + "?" + params, LIMITS["daily"])
         rows = data.get("results") if isinstance(data, dict) else None
@@ -681,8 +1027,23 @@ def fetch_openalex_subjects(get, keys):
                         cleaned = " ".join(name.split())
                         if cleaned:
                             subjects.add("crossref:" + cleaned)
-            result[key] = sorted(subjects)
+            result[key] = {
+                "subjects": sorted(subjects),
+                "retracted": row.get("is_retracted") is True,
+            }
     return result
+
+
+def fetch_openalex_subjects(get, keys):
+    """Fetch sorted unique crossref:<name> subjects from OpenAlex primary_topic for canonical doi:... keys."""
+    from scripts.paper_ids import doi_key
+    requested = []
+    for key in keys:
+        if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
+            raise ValueError("OpenAlex requires canonical doi:... keys")
+        requested.append(key)
+    works = fetch_openalex_works(get, requested, include_retracted=False)
+    return {key: entry["subjects"] for key, entry in works.items()}
 
 
 def daily(get, date):

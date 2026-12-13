@@ -26,7 +26,7 @@
 
 ---
 
-Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, and OpenAlex broad-field topics.
+Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics, and a retraction-integrity badge.
 
 - **Zero dependencies:** Python 3.12+ standard library only—no `pip install`, no `npm`, no build step.
 - **Static & self-contained:** One static [`site/index.html`](site/index.html) client reading a validated public `data.json`, paired with a companion `state.json`.
@@ -57,9 +57,9 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 
 | View | What it shows | Order |
 |---|---|---|
-| **Hot** | Papers with measured HF vote, HN point, or Bluesky reaction gains (arXiv & DOI) | Weighted multi-source score (~6h window) |
+| **Hot** | Papers with measured HF vote, HN point, Lobste.rs point, or Bluesky reaction gains (arXiv & DOI) | Weighted multi-source score (~6h window) |
 | **24h** | Same sources, independently measured over a full day | Weighted multi-source score (24h window) |
-| **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv and medRxiv | Date descending, deterministic shuffle within a date |
+| **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
 | **Saved** | Browser-local bookmarks with full offline metadata & link snapshots | Last saved first |
 
 - **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all four views.
@@ -67,7 +67,7 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 - **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
 
 > [!NOTE]
-> Signals measure activity on Hugging Face, Hacker News, and Bluesky—they say nothing about scientific quality, acceptance, or peer review.
+> Signals measure activity on Hugging Face, Hacker News, Lobste.rs, and Bluesky—they say nothing about scientific quality, acceptance, or peer review. OpenAlex retraction flags are shown as an integrity signal, not a verdict.
 
 ---
 
@@ -94,9 +94,9 @@ Each hourly build gathers independent feeds and attention readings, consolidates
 flowchart LR
     subgraph Feeds["Discovery & Attention"]
         A[arXiv RSS & Atom]
-        B[bioRxiv & medRxiv]
+        B[bioRxiv, medRxiv, OSF, PubMed, Europe PMC]
         C[HF Daily Papers]
-        D[HN Algolia & Bluesky]
+        D[HN Algolia, Lobste.rs & Bluesky]
     end
     subgraph Context["Metadata & Identity"]
         E[Crossref & OpenAlex]
@@ -125,22 +125,24 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 |---|---|---:|---:|
 | **`hf`** | Net HF Daily Papers votes gained | `1.0` | `5` |
 | **`hn`** | Net HN points gained by stories linking to the paper | `0.8` | `20` |
+| **`lobsters`** | Net Lobste.rs points gained by stories linking to the paper | `0.6` | `10` |
 | **`bsky`** | Net Bluesky likes + reposts + quotes gained by posts linking to the paper | `0.5` | `10` |
 
 <p align="center">
-  <img src="docs/assets/scoring-curve.svg" alt="Weighted log1p attention score curves for Hugging Face, Hacker News, and Bluesky" width="760">
+  <img src="docs/assets/scoring-curve.svg" alt="Weighted log1p attention score curves for Hugging Face, Hacker News, Lobste.rs, and Bluesky" width="760">
 </p>
 
 - **Log-scaled & multi-source:** A single viral spike cannot swamp everything, and papers rising across multiple communities outrank single-source spikes.
 - **Self-verifying:** Every ranked row publishes its raw `gains`, and each view publishes its `scales`, so `--check` recomputes and verifies every score.
 
 <details>
-<summary><strong>Deep dive: HF intervals, HN/Bluesky baselines, paper identity &amp; coverage biases</strong></summary>
+<summary><strong>Deep dive: HF intervals, HN/Lobste.rs/Bluesky baselines, paper identity &amp; coverage biases</strong></summary>
 
 - **HF gains & shorter intervals:** Each build selects real archive revisions (`T` within 3h, optional interior `P` within 2h of `T`, and baselines near 6h / 24h). Gain is `total(T) - count(earliest reading)`. If a paper appears only at an interior reading, its actual span (e.g. `+7 HF votes in 1h`) is labeled **Shorter history**. If fewer than 90% of baseline papers exist at `T`, the prior view is carried untouched.
-- **HN and Bluesky gains:** A story or post's gain is `current - stored reading nearest baseline`. If absent from the baseline reading, only stories/posts created strictly *after* the baseline count from zero; older posts are skipped so pre-window popularity never leaks in.
+- **HN, Lobste.rs and Bluesky gains:** A story or post's gain is `current - stored reading nearest baseline`. If absent from the baseline reading, only stories/posts created strictly *after* the baseline count from zero; older posts are skipped so pre-window popularity never leaks in.
 - **Paper identity & aliases:** arXiv papers keep bare IDs (`2612.00001`); other works use `doi:<lowercase DOI>` (with `10.48550/arXiv.*` mapped back to bare arXiv IDs). Identities are merged only on explicit source assertions (bioRxiv/medRxiv `published` DOI, Crossref preprint relations, or Semantic Scholar external IDs) and grouped *before* computing gains and scales.
-- **Coverage biases:** HF Daily Papers concentrates in AI/ML (`cs`); HN overlaps little with HF (14 of 73 HN arXiv links on 13 Dec were HF-tracked) and surfaces broader technical/physics/bio links; Bluesky adds broad preprint and journal discovery. New covers arXiv, bioRxiv, and medRxiv, not every preprint server or journal.
+- **Coverage biases:** HF Daily Papers concentrates in AI/ML (`cs`); HN overlaps little with HF (14 of 73 HN arXiv links on 13 Dec were HF-tracked) and surfaces broader technical/physics/bio links; Lobste.rs adds computing, security, science and AI discussion; Bluesky adds broad preprint and journal discovery. New covers arXiv plus five preprint/journal feeds, not every server.
+- **Integrity badge:** Each DOI paper carries a boolean `retracted` field sourced from OpenAlex. It never changes ranking; it only warns readers when a work has been retracted.
 - **Saved papers:** Stored locally under `localStorage` key `paper-news:saved:v1` with a full paper snapshot so bookmarks still render when offline or after leaving the feed. Nothing leaves the browser.
 
 </details>
@@ -215,8 +217,11 @@ Measured 29 Nov – 13 Dec 2026: **99.7%** tick availability, **99.85%** metadat
 | `rss.arxiv.org/rss/{archive}` | New announcements across all 20 archives | 20 feeds (serialized ≥ 3s apart) |
 | `export.arxiv.org/api/query` | Missing metadata for arXiv movers | ≤ 25 Atom batches (≤ 60 total arXiv calls) |
 | [bioRxiv / medRxiv API](https://api.biorxiv.org/) | First postings (`New`) & preprint DOI metadata | ≤ 20 calls per server |
-| [HN Algolia](https://hn.algolia.com/api) & [Bluesky Search](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts) | Attention gains across 8 paper/publisher domains | 8 HN + 16 Bluesky calls (26h history) |
-| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) & [OpenAlex](https://docs.openalex.org/) | Journal metadata, preprint links & field topics | ≤ 30 Crossref DOIs + 1 OpenAlex batch |
+| [OSF Preprints API](https://api.osf.io/v2/preprints/) | First postings (`New`) from PsyArXiv, SocArXiv and EdArXiv | 3 provider queries (≤ 25 each) |
+| [PubMed E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25497/) | `New` preprints and flagship journal articles | 1 esearch + 1 esummary (≤ 100 IDs) |
+| [Europe PMC REST](https://europepmc.org/RestfulWebService) | `New` Research Square &amp; Preprints.org preprints | ≤ 3 cursor pages (≤ 150 items) per day |
+| [HN Algolia](https://hn.algolia.com/api), [Lobste.rs](https://lobste.rs/) & [Bluesky Search](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts) | Attention gains across supported paper/publisher domains | 8 HN + 6 Lobste.rs + 16 Bluesky calls (26h history) |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) & [OpenAlex](https://docs.openalex.org/) | Journal metadata, preprint links, field topics &amp; retraction flags | ≤ 30 Crossref DOIs + OpenAlex batches of 50 |
 | [OpenReview](https://api2.openreview.net) & [Semantic Scholar](https://api.semanticscholar.org/api-docs/) | Venue badges, citations & TLDRs (non-ranking) | ≤ 20 OpenReview + 1 S2 batch (≤ 500 IDs, uses `S2_API_KEY`) |
 | [HF Daily Papers Code](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional validated GitHub repository links | Once per UTC day |
 
@@ -252,4 +257,4 @@ The workflow at [`.github/workflows/paper-news.yml`](.github/workflows/paper-new
 
 ## License & Attribution
 
-[MIT](LICENSE) · Retains the notice of the Repo News code it adapts. Vote data comes from [hysts-bot-data](https://huggingface.co/hysts-bot-data). Paper metadata comes from [arXiv](https://arxiv.org/) (thank you to arXiv for use of its open access interoperability), bioRxiv, medRxiv, Crossref, OpenAlex, OpenReview, and Semantic Scholar. Paper News links to original sources and never hosts PDFs.
+[MIT](LICENSE) · Retains the notice of the Repo News code it adapts. Vote data comes from [hysts-bot-data](https://huggingface.co/hysts-bot-data). Paper metadata comes from [arXiv](https://arxiv.org/) (thank you to arXiv for use of its open access interoperability), bioRxiv, medRxiv, OSF, PubMed, Europe PMC, Crossref, OpenAlex, OpenReview, and Semantic Scholar. Paper News links to original sources and never hosts PDFs.
