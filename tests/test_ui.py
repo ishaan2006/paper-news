@@ -691,7 +691,7 @@ for (const [hash, expectedActiveLabel] of [
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { appendPaperLinks, paperRow, titleNodes, "
+            "globalThis.__ui = { appendPaperLinks, paperRow, mathText, "
             "setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -814,7 +814,7 @@ const hotStats = hotLi.children[1].children.find(c => c.className === 'paper-sta
 assert.ok(textOf(hotStats).includes('total · PDF · arXiv'), `Unexpected hot stats: ${textOf(hotStats)}`);
 
 // Inline TeX titles render as text plus sup/sub elements, never raw markup
-const tex = t => ui.titleNodes(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
+const tex = t => ui.mathText(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
 assert.strictEqual(tex('$A^2$-R1: Aesthetics'), 'A<sup>2</sup>-R1: Aesthetics');
 assert.strictEqual(tex('X$^{2}$-Gaussian'), 'X<sup>2</sup>-Gaussian');
 assert.strictEqual(tex('Ly$α$ of the $z=4.7$ quasar'), 'Lyα of the z=4.7 quasar');
