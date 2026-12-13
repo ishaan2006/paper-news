@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta, timezone
 
+from scripts.arxiv import ARCHIVES, SUBJECT as _SUBJECT
+
 _ID = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z", re.ASCII)
-_SUBJECT = re.compile(r"(?:cs\.[A-Z]{2}|stat\.ML)\Z", re.ASCII)
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
 _SAFE_COUNT = 9_007_199_254_740_991
 
@@ -144,7 +145,7 @@ def _ranked(view, name, generated, hot_hours, papers):
 def _new(view, generated, papers):
     _keys(view, ("feeds", "rows"), "views.new")
     feeds = view["feeds"]
-    _keys(feeds, ("cs", "stat.ML"), "views.new.feeds")
+    _keys(feeds, ARCHIVES, "views.new.feeds")
     for source, feed in feeds.items():
         where = f"views.new.feeds.{source}"
         _keys(feed, ("status", "date", "checked_at", "items"), where)
@@ -174,11 +175,6 @@ def _new(view, generated, papers):
                 _fail(f"{where}.items value must be new or cross")
             if paper_id not in papers:
                 _fail(f"{where}.items references missing paper metadata")
-            subjects = papers[paper_id]["subjects"]
-            if source == "cs" and not any(subject.startswith("cs.") for subject in subjects):
-                _fail(f"{where} includes a paper without a computer science subject")
-            if source == "stat.ML" and "stat.ML" not in subjects:
-                _fail(f"{where} includes a paper without the stat.ML subject")
     try:
         from scripts.ranking import new_rows
         expected = new_rows(feeds)
@@ -204,7 +200,7 @@ def _new(view, generated, papers):
 def validate(doc) -> None:
     """Raise ValueError unless *doc* satisfies the complete public schema."""
     _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "papers", "views"), "document")
-    if type(doc["schema"]) is not int or doc["schema"] != 1:
+    if type(doc["schema"]) is not int or doc["schema"] != 2:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":

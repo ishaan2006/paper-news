@@ -1,14 +1,14 @@
 # Paper News
 
-A fast front page for one question: **which AI and computer science papers started getting attention while I was away?**
+A fast front page for one question: **which arXiv papers started getting attention while I was away?**
 
-Each ranked entry shows the net change in Hugging Face Daily Papers votes over a real, stated observation interval, plus a link to the paper on arXiv. A separate New view lists the latest arXiv computer science and stat.ML announcements, so new papers are discoverable before anyone votes on them.
+Each ranked entry shows the net change in Hugging Face Daily Papers votes over a real, stated observation interval, plus a link to the paper on arXiv. A separate New view lists the latest arXiv announcements from every archive, from `astro-ph` to `stat`, so new papers are discoverable before anyone votes on them.
 
 | View | What it shows | Order |
 |---|---|---|
-| Hot | Papers tracked by HF Daily Papers with an in-scope arXiv subject and a positive vote change | Most net votes gained over about 6 hours |
+| Hot | Papers tracked by HF Daily Papers with any arXiv subject and a positive vote change | Most net votes gained over about 6 hours |
 | 24h | Same eligibility, independent endpoints | Most net votes gained over about a day |
-| New | Latest nonempty `cs` and `stat.ML` announcement editions | Date descending, deterministic shuffle within a date |
+| New | Latest nonempty announcement edition of each of the 20 arXiv archives | Date descending, deterministic shuffle within a date |
 | Saved | Your local bookmarks | Last saved first |
 
 Votes measure activity on Hugging Face. They say nothing about scientific quality, acceptance, citations or peer review.
@@ -60,12 +60,12 @@ Replay pins every input by commit and SHA-256, caches each snapshot once and rep
 | Source | Use |
 |---|---|
 | [hysts-bot-data/daily-papers-stats](https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats) | Counter history. Each commit is a snapshot of HF Daily Papers vote totals. |
-| `rss.arxiv.org/rss/cs`, `rss.arxiv.org/rss/stat.ML` | New announcements and fresh metadata |
+| `rss.arxiv.org/rss/{archive}` for all 20 archives (`ARCHIVES` in `scripts/arxiv.py`) | New announcements and fresh metadata. One feed per archive, because combined feeds stop at 2000 items. |
 | `export.arxiv.org/api/query` | Metadata for movers not in the current RSS editions, batches of 50 |
 | [hysts-bot-data/daily-papers](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional GitHub code links, at most once per UTC day |
 | `huggingface.co/api/daily_papers` | Probe comparison only |
 
-Per hourly build, including retries: 30 Hub requests, 45 arXiv requests, 20 minutes. All arXiv requests are serialized at least 3 seconds apart, per the [arXiv API terms](https://info.arxiv.org/help/api/tou.html). Retries cover timeouts, connection errors, 408, 429 and 5xx, at most two extra attempts, honoring Retry-After.
+Per hourly build, including retries: 30 Hub requests, 60 arXiv requests (20 RSS feeds plus up to 25 Atom batches and retries), 20 minutes. All arXiv requests are serialized at least 3 seconds apart, per the [arXiv API terms](https://info.arxiv.org/help/api/tou.html). Retries cover timeouts, connection errors, 408, 429 and 5xx, at most two extra attempts, honoring Retry-After.
 
 ## How ranking works
 
@@ -79,8 +79,8 @@ A paper's gain is `total at T − count at its earliest available reading` among
 
 ## Coverage biases
 
-- HF Daily Papers attention concentrates in AI and ML. Hot and 24h underrepresent the rest of computer science.
-- Eligibility uses any `cs.XX` or `stat.ML` classification, including secondary listings. Current arXiv classifications are used, and they can differ from historical ones.
+- HF Daily Papers attention concentrates in AI and ML. Hot and 24h include any arXiv subject, but in practice they are mostly `cs`; physics, math and biology papers rarely get HF votes. New is the full-coverage view.
+- Eligibility uses any arXiv classification, including secondary listings. Subject filters match a class (`cs.LG`) or a whole archive (`math`). Current arXiv classifications are used, and they can differ from historical ones.
 - Revision times approximate collection times. Individual vote timestamps are not available.
 
 ## Saved papers

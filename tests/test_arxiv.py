@@ -21,7 +21,7 @@ class ArxivTests(unittest.TestCase):
 
     def test_supplied_rss_fixture_cross_listing_and_replacement(self):
         cs, cs_papers = parse_rss(CS, "cs", NOW)
-        ml, ml_papers = parse_rss(ML, "stat.ML", NOW)
+        ml, ml_papers = parse_rss(ML, "stat", NOW)
         self.assertEqual(cs["date"], "2026-12-11")
         self.assertEqual(cs["items"], {A: "new", E: "new"})
         self.assertEqual(ml["items"], {A: "cross", F: "cross"})
@@ -30,6 +30,14 @@ class ArxivTests(unittest.TestCase):
         self.assertEqual(cs_papers[D]["version"], 2)  # replacements refresh metadata only
         self.assertNotIn(D, cs["items"])
         self.assertEqual(ml_papers[A]["subjects"], ["stat.ML"])
+
+    def test_subjects_cover_every_archive_shape(self):
+        from scripts.arxiv import SUBJECT
+        for good in ("cs.LG", "quant-ph", "hep-th", "cond-mat.mes-hall", "physics.optics",
+                     "astro-ph.GA", "q-bio.NC", "math-ph", "econ.EM", "eess.SP"):
+            self.assertTrue(SUBJECT.fullmatch(good), good)
+        for bad in ("I.2.6", "68T05", "cmp-lg", "cs.LG<script>", "biology"):
+            self.assertFalse(SUBJECT.fullmatch(bad), bad)
 
     def test_rss_announcement_types_and_duplicate_membership(self):
         def item(key, kind):
@@ -65,12 +73,14 @@ class ArxivTests(unittest.TestCase):
         self.assertEqual(edition["items"], {A: "new", E: "new"})
         self.assertNotIn("0704/0001", papers)
 
-    def test_atom_matches_reverse_order_and_keeps_out_of_scope(self):
+    def test_atom_matches_reverse_order_and_keeps_every_archive(self):
         papers = parse_atom(atom([B, C, H]), [B, C, H], NOW)
         self.assertEqual(set(papers), {B, C, H})
         self.assertEqual(papers[B]["title"], "Earlier Peak")
         self.assertEqual(papers[B]["version"], 2)
-        self.assertEqual(papers[H]["subjects"], [])
+        self.assertEqual(papers[H]["subjects"], ["math.NT"])
+        acm_only = parse_atom(atom([H]).replace("math.NT", "I.2.6"), [H], NOW)
+        self.assertEqual(acm_only, {})  # no arXiv category: unresolved, never guessed
         self.assertEqual(papers[B]["submitted_at"], "2026-12-03T12:00:00Z")
         partial = parse_atom(atom([B, C]), [B, C, H], NOW)
         self.assertEqual(set(partial), {B, C})

@@ -23,10 +23,10 @@ def _build(previous=None, get=fake_get, now=NOW, hot_hours=6):
 
 
 def _quiet_feeds_get(url):
-    """Both arXiv feeds quiet; Atom serves the fixture entries it knows (2612.00001 stays unresolved)."""
+    """Every arXiv feed quiet; Atom serves the fixture entries it knows (2612.00001 stays unresolved)."""
     from urllib.parse import parse_qs, urlsplit
     from test_contract import ATOM, ENTRIES, atom
-    if url in (RSS + "cs", RSS + "stat.ML"):
+    if url.startswith(RSS):
         return 200, {}, (b'<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel>'
                          b'<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>')
     if url.startswith(ATOM + "?"):
@@ -58,7 +58,9 @@ class UpdateIntegrationTests(unittest.TestCase):
         second = _build(first, _fail_prefixes(COMMITS), later)
         for name in ("hot", "24h"):
             self.assertEqual(second["views"][name], _status_view(first["views"][name]))
-        self.assertEqual(second["views"]["new"], first["views"]["new"])
+        self.assertEqual(second["views"]["new"]["rows"], first["views"]["new"]["rows"])
+        for source, feed in second["views"]["new"]["feeds"].items():
+            self.assertEqual(dict(feed, checked_at=None), dict(first["views"]["new"]["feeds"][source], checked_at=None))
         self.assertEqual(first, EXPECTED, "build must not mutate the supplied previous document")
 
     def test_hot_baseline_failure_carries_only_hot(self):
@@ -110,7 +112,7 @@ class UpdateIntegrationTests(unittest.TestCase):
                     ]).encode()
                 if url == RSS + "cs":
                     return 200, {}, hot_feed.encode()
-                if url == RSS + "stat.ML":
+                if url.startswith(RSS):
                     return 200, {}, quiet_feed.encode()
                 if url == META:
                     return fake_get(url)
@@ -135,7 +137,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(second["views"]["24h"], _status_view(first["views"]["24h"]))
         self.assertEqual(second["views"]["new"]["rows"], first["views"]["new"]["rows"])
         self.assertEqual(second["views"]["new"]["feeds"]["cs"], first["views"]["new"]["feeds"]["cs"])
-        for source in ("cs", "stat.ML"):
+        for source in ("cs", "stat"):
             for key in ("date", "items"):
                 self.assertEqual(second["views"]["new"]["feeds"][source][key],
                                  first["views"]["new"]["feeds"][source][key])
@@ -146,7 +148,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         def feeds(url):
             if url == RSS + "cs":
                 return 200, {}, b'<rss xmlns:arxiv="http://arxiv.org/schemas/atom"><channel><pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>'
-            if url == RSS + "stat.ML":
+            if url == RSS + "stat":
                 return 200, {}, b"<rss><channel>"
             return fake_get(url)
 
@@ -154,13 +156,13 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(second["views"]["new"]["feeds"]["cs"]["status"], "quiet")
         self.assertEqual(second["views"]["new"]["feeds"]["cs"]["date"], first["views"]["new"]["feeds"]["cs"]["date"])
         self.assertEqual(second["views"]["new"]["feeds"]["cs"]["items"], first["views"]["new"]["feeds"]["cs"]["items"])
-        carried_ml = second["views"]["new"]["feeds"]["stat.ML"]
-        prior_ml = first["views"]["new"]["feeds"]["stat.ML"]
+        carried_ml = second["views"]["new"]["feeds"]["stat"]
+        prior_ml = first["views"]["new"]["feeds"]["stat"]
         self.assertEqual(carried_ml["status"], "carried")
         for key in ("date", "checked_at", "items"):
             self.assertEqual(carried_ml[key], prior_ml[key])
 
-    def test_all_positive_candidates_unresolved_carry_then_out_of_scope_is_empty(self):
+    def test_all_positive_candidates_unresolved_carry_then_any_archive_ranks(self):
         first = _build()
 
         def unresolved(url):
@@ -174,7 +176,7 @@ class UpdateIntegrationTests(unittest.TestCase):
 
         def out_of_scope(url):
             if url.startswith(ATOM + "?"):
-                # All requested movers are validly resolved, but outside eligible subjects.
+                # All requested movers are validly resolved in non-CS archives.
                 from test_contract import atom, ENTRIES
                 ids = [key for key, value in ENTRIES.items() if key in url]
                 return 200, {}, atom(ids).replace("cs.LG", "math.NT").replace("cs.DC", "math.NT")
@@ -185,10 +187,11 @@ class UpdateIntegrationTests(unittest.TestCase):
         stale = copy.deepcopy(first)
         for pid in ("2612.00002", "2612.00003"):
             stale["papers"][pid]["checked_at"] = "2026-12-01T00:00:00Z"
-        empty = _build(stale, out_of_scope, NOW + dt.timedelta(hours=1))
+        ranked = _build(stale, out_of_scope, NOW + dt.timedelta(hours=1))
         for name in ("hot", "24h"):
-            self.assertEqual(empty["views"][name]["status"], "ok")
-            self.assertEqual([row["id"] for row in empty["views"][name]["rows"]], ["2612.00001"])
+            self.assertEqual(ranked["views"][name]["status"], "ok")
+            self.assertEqual(ranked["views"][name]["rows"], first["views"][name]["rows"])
+        self.assertEqual(ranked["papers"]["2612.00002"]["subjects"], ["math.NT"])
 
     def test_optional_code_failure_preserves_safe_cached_links(self):
         first = _build()
@@ -221,7 +224,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertIn("2612.00006", doc["papers"])
         self.assertNotIn("2612.00005", [row["id"] for row in doc["views"]["hot"]["rows"]])
 
-    def test_35th_candidate_survives_subject_filtering(self):
+    def test_35_candidates_from_every_archive_all_rank(self):
         from test_contract import stamp
         ids = [f"2612.{100 + index:05d}" for index in range(35)]
         target = ids[-1]
@@ -261,21 +264,21 @@ class UpdateIntegrationTests(unittest.TestCase):
                 return 200, {}, json.dumps(rows).encode()
             if url == RSS + "cs":
                 return 200, {}, cs_feed.encode()
-            if url == RSS + "stat.ML":
+            if url.startswith(RSS) and url != RSS + "cs":
                 return 200, {}, quiet_ml.encode()
             if url.startswith(ATOM + "?"):
                 from urllib.parse import parse_qs, urlsplit
                 requested = parse_qs(urlsplit(url).query)["id_list"][0].split(",")
                 body = '<feed xmlns="http://www.w3.org/2005/Atom">' + "".join(
-                    f"<entry><id>https://arxiv.org/abs/{paper_id}v1</id><title>Excluded</title>"
+                    f"<entry><id>https://arxiv.org/abs/{paper_id}v1</id><title>Number theory</title>"
                     "<author><name>Author</name></author><category term=\"math.NT\"/></entry>"
                     for paper_id in requested) + "</feed>"
                 return 200, {}, body.encode()
             return base_get(url)
 
         doc = _build(get=get)
-        self.assertEqual([row["id"] for row in doc["views"]["hot"]["rows"]], [target])
-        self.assertEqual([row["id"] for row in doc["views"]["24h"]["rows"]], [target])
+        self.assertEqual(sorted(row["id"] for row in doc["views"]["hot"]["rows"]), ids)
+        self.assertEqual(sorted(row["id"] for row in doc["views"]["24h"]["rows"]), ids)
         self.assertEqual(doc["views"]["new"]["rows"][0]["id"], target)
 
     def test_failure_table_stale_history_and_missing_fresh_endpoint(self):
@@ -329,6 +332,14 @@ class UpdateIntegrationTests(unittest.TestCase):
         unavailable = _build(incompatible, fake_get, NOW + dt.timedelta(hours=1), hot_hours=12)
         self.assertEqual(unavailable["views"]["hot"]["status"], "unavailable")
         self.assertEqual(unavailable["views"]["24h"]["status"], "ok")
+
+    def test_retired_schema_1_previous_starts_cold(self):
+        from scripts.update import _read_previous
+        legacy = dict(copy.deepcopy(EXPECTED), schema=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.json"
+            path.write_text(json.dumps(legacy))
+            self.assertIsNone(_read_previous(path, fake_get, NOW))
 
     def test_quiet_feeds_block_cold_start_unless_allowed(self):
         from scripts.update import build, validate

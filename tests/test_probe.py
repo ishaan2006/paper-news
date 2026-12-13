@@ -49,7 +49,7 @@ class ProbeTests(unittest.TestCase):
                     return 404, {}, b"missing"
                 rows = [{"arxiv_id": paper_id, "upvotes": count} for paper_id, count in snapshots[time].items()]
                 return 200, {}, json.dumps(rows).encode()
-            if url == RSS.format(source="cs") or url == RSS.format(source="stat.ML"):
+            if url.startswith(RSS.format(source="")):
                 return 200, {}, RSS_BODY
             if url.startswith("https://export.arxiv.org/api/query?"):
                 return 200, {}, ATOM_BODY

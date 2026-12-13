@@ -1,4 +1,4 @@
-"""Paper News v1. Copy this file and expected.json into tests/ in the new project."""
+"""Paper News v2 contract: every arXiv archive feed. Fixture lives in expected.json."""
 import datetime as dt
 import hashlib
 import json
@@ -52,6 +52,12 @@ def rss(body):
       <pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate>{body}</channel></rss>"""
 
 
+QUIET = rss("")
+ARCHIVES = ("astro-ph", "cond-mat", "cs", "econ", "eess", "gr-qc", "hep-ex", "hep-lat", "hep-ph",
+            "hep-th", "math", "math-ph", "nlin", "nucl-ex", "nucl-th", "physics", "q-bio", "q-fin",
+            "quant-ph", "stat")
+
+
 CS = rss(item(A, "Index &amp; Search", "Ada Reed, Sam Xu", "cs.IR")
          + item(E, "Untallied &lt;paper&gt;", "Eve Roy", "cs.PL")
          + item(D, "Correction", "Dee Hou", "cs.DC", "replace", 2))
@@ -60,7 +66,7 @@ ML = rss(item(A, "Index &amp; Search", "Ada Reed, Sam Xu", "stat.ML", "cross")
 ENTRIES = {
     B: ("Earlier\n Peak", "Bo Singh", "cs.LG", 2, "2026-12-03T12:00:00Z"),
     C: ("Newly Tracked", "Cal Liu", "cs.DC", 1, "2026-12-04T09:00:00Z"),
-    H: ("Out of scope", "Han Wu", "math.NT", 1, "2026-12-04T09:00:00Z"),
+    H: ("Beyond CS", "Han Wu", "math.NT", 1, "2026-12-04T09:00:00Z"),
 }
 
 
@@ -90,8 +96,8 @@ def fake_get(url):
     elif url == META:
         data = [{"arxiv_id": A, "github": "https://github.com/example/index/"},
                 {"arxiv_id": B, "github": "https://github.com.invalid/b/evil"}]
-    elif url in (RSS + "cs", RSS + "stat.ML"):
-        data = CS if url.endswith("/cs") else ML
+    elif url.startswith(RSS) and url[len(RSS):] in ARCHIVES:
+        data = {"cs": CS, "stat": ML}.get(url[len(RSS):], QUIET)
     elif url.startswith(ATOM + "?"):
         query = parse_qs(urlsplit(url).query)
         ids = query["id_list"][0].split(",")
@@ -109,10 +115,11 @@ class Contract(unittest.TestCase):
     def test_fixture(self):
         doc = EXPECTED
         self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
-        self.assertEqual(set(doc["papers"]), {A, B, C, E, F})
-        for url in (RSS+"cs", RSS+"stat.ML", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
+        self.assertEqual(set(doc["papers"]), {A, B, C, E, F, H})
+        self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES)
+        for url in (RSS+"cs", RSS+"stat", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
             ET.fromstring(fake_get(url)[2])
-        for name, hours, order in [("hot", 6, [A, C, B]), ("24h", 24, [B, A, C])]:
+        for name, hours, order in [("hot", 6, [H, A, C, B]), ("24h", 24, [B, H, A, C])]:
             view = doc["views"][name]
             self.assertEqual(view["as_of"], stamp(0))
             self.assertEqual(view["baseline"], stamp(hours))
@@ -142,7 +149,10 @@ class Contract(unittest.TestCase):
             second = build(now=later, previous=first, get=failed_history, hot_hours=6)
             for name in ("hot", "24h"):
                 self.assertEqual(second["views"][name], dict(EXPECTED["views"][name], status="carried"))
-            self.assertEqual(second["views"]["new"], EXPECTED["views"]["new"])
+            self.assertEqual(second["views"]["new"]["rows"], EXPECTED["views"]["new"]["rows"])
+            for source, feed in second["views"]["new"]["feeds"].items():
+                # quiet feeds are rechecked each hour, so only their check time moves
+                self.assertEqual(dict(feed, checked_at=None), dict(EXPECTED["views"]["new"]["feeds"][source], checked_at=None))
             self.assertEqual(first, EXPECTED)
 
 

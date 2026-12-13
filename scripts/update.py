@@ -68,9 +68,9 @@ def _failed_view(old, name, hours, now):
 
 
 def _merge_rss(by_source):
-    """Merge fresh source metadata with CS precedence and richer versions."""
+    """Merge fresh source metadata; the first archive listing a paper keeps title and creator unless a later one has a newer version."""
     result = {}
-    for source in ("stat.ML", "cs"):
+    for source in arxiv.ARCHIVES:
         for key, item in by_source.get(source, {}).items():
             old = result.get(key)
             if old is None:
@@ -78,8 +78,7 @@ def _merge_rss(by_source):
                 continue
             ov, nv = old.get("version") or 0, item.get("version") or 0
             subjects = sorted(set(old.get("subjects", [])) | set(item.get("subjects", [])))
-            # The iteration order makes CS authoritative for title and creator.
-            chosen = copy.deepcopy(item if source == "cs" or nv > ov else old)
+            chosen = copy.deepcopy(item if nv > ov else old)
             chosen["subjects"] = subjects
             if not chosen.get("authors"):
                 chosen["authors"] = old.get("authors") or item.get("authors", "")
@@ -190,7 +189,7 @@ def _source_class(url):
     parts = urlsplit(url)
     path = parts.path
     if parts.hostname == "rss.arxiv.org":
-        return "rss_cs" if path.endswith("/cs") else "rss_stat.ML"
+        return "rss_" + path.rsplit("/", 1)[-1]
     if parts.hostname == "export.arxiv.org":
         return "atom"
     if "/commits/" in path:
@@ -281,7 +280,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
     old = copy.deepcopy(previous) if previous is not None else None
     feeds, rss_meta = {}, {}
     cache_hits = 0
-    for source in ("cs", "stat.ML"):
+    for source in arxiv.ARCHIVES:
         feeds[source], rss_meta[source], reused = _edition(old, source, now, get)
         cache_hits += int(reused)
         stats["feeds"][source] = {"status": feeds[source]["status"], "date": feeds[source]["date"]}
@@ -403,7 +402,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
         stats["missing"][name] = missing
 
     # New membership is edition based, never vote based.
-    feeds_out = {key: feeds[key] for key in ("cs", "stat.ML")}
+    feeds_out = {key: feeds[key] for key in arxiv.ARCHIVES}
     new_rows = ranking.new_rows(feeds_out)
     referenced = {row["id"] for name in ("hot", "24h") for row in views[name]["rows"]}
     referenced.update(row["id"] for row in new_rows)
@@ -427,7 +426,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
             prior = old.get("papers", {}).get(key, {}) if old else {}
             paper["code"] = sources.safe_code(prior.get("code"))
 
-    doc = {"schema": 1, "generated_at": _stamp(now), "source": "archive",
+    doc = {"schema": 2, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
            "papers": papers,
            "views": {"hot": views["hot"], "24h": views["24h"],
@@ -476,6 +475,10 @@ def _read_previous(path, get, now):
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid previous artifact") from exc
+    if isinstance(value, dict) and value.get("schema") == 1:
+        # schema 1 tracked only cs and stat.ML; rebuild from sources instead of carrying it
+        LOG.warning("previous artifact uses retired schema 1; starting cold")
+        return None
     validate(value)
     if _parse_stamp(value["generated_at"]) > now:
         raise ValueError("previous artifact is from the future")
@@ -514,7 +517,7 @@ def main(argv=None):
     modes.add_argument("--check", metavar="FILE")
     modes.add_argument("--out", metavar="FILE")
     parser.add_argument("--prev")
-    parser.add_argument("--allow-quiet-start", action="store_true", help="allow a first build while both arXiv feeds are quiet")
+    parser.add_argument("--allow-quiet-start", action="store_true", help="allow a first build while every arXiv feed is quiet")
     args = parser.parse_args(argv)
     if (args.prev or args.allow_quiet_start) and not args.out:
         parser.error("--prev and --allow-quiet-start are valid only with --out")

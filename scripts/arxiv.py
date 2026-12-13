@@ -12,9 +12,13 @@ _ARXIV = "http://arxiv.org/schemas/atom"
 _DC = "http://purl.org/dc/elements/1.1/"
 _ATOM = "http://www.w3.org/2005/Atom"
 _ID = re.compile(r"([0-9]{2}(?:0[1-9]|1[0-2])[.][0-9]{4,5})(?:v([1-9][0-9]*))?\Z")
-_SOURCES = {"cs", "stat.ML"}
-_SUBJECT = re.compile(r"(?:cs\.[A-Z]{2}|stat\.ML)\Z")
-_CLASSIFICATION = re.compile(r"[a-z]+\.[A-Z]{2}\Z")
+# Every active arXiv archive; each has its own RSS feed (combined feeds cap at 2000 items).
+ARCHIVES = ("astro-ph", "cond-mat", "cs", "econ", "eess", "gr-qc", "hep-ex", "hep-lat", "hep-ph",
+            "hep-th", "math", "math-ph", "nlin", "nucl-ex", "nucl-th", "physics", "q-bio", "q-fin",
+            "quant-ph", "stat")
+_SOURCES = set(ARCHIVES)
+# An archive alone (quant-ph) or with a subject class (cs.LG, cond-mat.mes-hall, physics.optics).
+SUBJECT = re.compile(r"(?:" + "|".join(map(re.escape, ARCHIVES)) + r")(?:\.[A-Za-z]+(?:-[a-z]+)?)?\Z", re.ASCII)
 _EASTERN = ZoneInfo("America/New_York")
 
 
@@ -94,7 +98,7 @@ def _legacy(raw):
 
 
 def _subjects(values):
-    return sorted({v for v in values if _SUBJECT.fullmatch(v)})
+    return sorted({v for v in values if SUBJECT.fullmatch(v)})
 
 
 def _paper(title, authors, subjects, version, submitted_at, now):
@@ -185,8 +189,8 @@ def parse_atom(body, requested_ids, now):
             continue
         names = [_text(n.text) for n in entry.findall(f"{{{_ATOM}}}author/{{{_ATOM}}}name")]
         categories = [_text(n.get("term")) for n in entry.findall(f"{{{_ATOM}}}category") if n.get("term")]
-        valid_categories = [c for c in categories if _SUBJECT.fullmatch(c)]
-        if not any(_CLASSIFICATION.fullmatch(c) for c in categories):
+        valid_categories = [c for c in categories if SUBJECT.fullmatch(c)]
+        if not valid_categories:
             continue
         published_node = entry.findtext(f"{{{_ATOM}}}published")
         submitted = _iso(published_node) if published_node else None

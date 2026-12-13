@@ -21,7 +21,7 @@ class ValidationTests(unittest.TestCase):
         mutations = []
 
         doc = copy.deepcopy(FIXTURE)
-        doc["schema"] = 2
+        doc["schema"] = 1
         mutations.append(("unknown schema", doc))
 
         doc = copy.deepcopy(FIXTURE)
@@ -57,7 +57,7 @@ class ValidationTests(unittest.TestCase):
         mutations.append(doc)
 
         doc = copy.deepcopy(FIXTURE)
-        doc["papers"]["2612.00001"]["subjects"] = ["math.NT"]
+        doc["papers"]["2612.00001"]["subjects"] = ["I.2.6"]  # ACM class, not an arXiv category
         mutations.append(doc)
 
         doc = copy.deepcopy(FIXTURE)

@@ -104,7 +104,7 @@ def get(url: str):
     if "/daily_papers?" in url: limit = LIMITS["daily"]
     if "/daily-papers/resolve/" in url: limit = LIMITS["code"]
     if is_arxiv and "api/query" in url: limit = LIMITS["xml"]
-    if is_arxiv and _budget["arxiv"] >= 45: raise OSError("arXiv request budget exhausted")
+    if is_arxiv and _budget["arxiv"] >= 60: raise OSError("arXiv request budget exhausted")
     if hub and _budget["hub"] >= 30 and _mode == "live": raise OSError("Hub request budget exhausted")
     for attempt in range(3):
         if time.monotonic() - _budget["started"] >= 1200 and _mode == "live":

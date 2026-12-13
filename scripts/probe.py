@@ -141,7 +141,7 @@ def run(*, now, get) -> dict:
 
     rss_quiet = True
     candidate_ids = []
-    for source in ("cs", "stat.ML"):
+    for source in arxiv.ARCHIVES:
         try:
             edition, papers = arxiv.fetch_rss(get, source, now)
             info = _feed_counts(edition, papers)

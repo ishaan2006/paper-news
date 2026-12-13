@@ -80,3 +80,11 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
 2. **True 200% zoom.** In any desktop browser, open the preview at 1440 px wide, press Cmd/Ctrl + `=` until 200%, check every view for horizontal scroll and readable text.
 3. **48-hour shadow observation.** Needs a GitHub repository (owner authorization). Push with `PAPER_NEWS_PUBLISH` unset, let the hourly workflow run 48 hours over two announcement days, then record the share of comparable slots with valid readings (target ≥90%), unhandled exceptions (0) and timestamp advancement.
 4. **Scheduled refresh after release.** Confirm the next hourly run reads the public data.json via `--prev`, deploys, and that New fills after Monday's announcement.
+
+## All-archive scope (schema 2)
+
+2026-12-13. New reads one RSS feed for each of the 20 arXiv archives (`ARCHIVES` in `scripts/arxiv.py`). Hot and 24h accept any arXiv subject. The artifact schema is now 2, and a schema-1 previous artifact is dropped with a warning so the next build starts cold.
+
+- Live build at about 07:50Z: exit 0, `--check` valid, 20 RSS calls (all quiet on Sunday), 2 Atom batches, 65 s. Hot `ok` 24 rows, 24h `ok` 100 rows, 58,274 B / 16,975 B gzip.
+- Upgrade build with `--prev https://ishaan2006.github.io/paper-news/data.json` (schema 1): logged the retired schema, started cold, exit 0, valid.
+- Volume check from Friday 11 Dec listings: `cs` had 830 new, 93 cross and 458 replacements (1,381 RSS items, under the 2,000-item guard). Estimate for a full weekday across all archives: about 2,000 to 2,500 New papers, roughly 0.8 MB raw and 0.3 MB gzip. That is within the 1 MiB gzip target, but it still needs measuring on the first weekday edition.

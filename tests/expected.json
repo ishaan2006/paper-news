@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "generated_at": "2026-12-11T16:17:00Z",
   "source": "archive",
   "hot_hours": 6,
@@ -60,6 +60,17 @@
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
       "code": null
+    },
+    "2612.00008": {
+      "title": "Beyond CS",
+      "authors": "Han Wu",
+      "subjects": [
+        "math.NT"
+      ],
+      "version": 1,
+      "submitted_at": "2026-12-04T09:00:00Z",
+      "checked_at": "2026-12-11T16:17:00Z",
+      "code": null
     }
   },
   "views": {
@@ -69,6 +80,12 @@
       "baseline": "2026-12-11T10:10:00Z",
       "missing": 0,
       "rows": [
+        {
+          "id": "2612.00008",
+          "from": "2026-12-11T10:10:00Z",
+          "before": 40,
+          "total": 60
+        },
         {
           "id": "2612.00001",
           "from": "2026-12-11T10:10:00Z",
@@ -102,6 +119,12 @@
           "total": 172
         },
         {
+          "id": "2612.00008",
+          "from": "2026-12-10T16:10:00Z",
+          "before": 10,
+          "total": 60
+        },
+        {
           "id": "2612.00001",
           "from": "2026-12-10T16:10:00Z",
           "before": 20,
@@ -117,23 +140,131 @@
     },
     "new": {
       "feeds": {
+        "astro-ph": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "cond-mat": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
         "cs": {
           "status": "ok",
           "date": "2026-12-11",
-          "checked_at": "2026-12-11T16:17:00Z",
           "items": {
             "2612.00001": "new",
             "2612.00005": "new"
-          }
+          },
+          "checked_at": "2026-12-11T16:17:00Z"
         },
-        "stat.ML": {
+        "econ": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "eess": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "gr-qc": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "hep-ex": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "hep-lat": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "hep-ph": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "hep-th": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "math": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "math-ph": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "nlin": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "nucl-ex": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "nucl-th": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "physics": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "q-bio": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "q-fin": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "quant-ph": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "stat": {
           "status": "ok",
           "date": "2026-12-11",
-          "checked_at": "2026-12-11T16:17:00Z",
           "items": {
             "2612.00001": "cross",
             "2612.00006": "cross"
-          }
+          },
+          "checked_at": "2026-12-11T16:17:00Z"
         }
       },
       "rows": [
