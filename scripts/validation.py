@@ -58,7 +58,25 @@ def _plain(value, where, empty=False):
 
 
 def _paper(record, paper_id, generated):
-    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code", "hn"), f"papers[{paper_id}]")
+    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code", "hn", "bsky", "openreview"), f"papers[{paper_id}]")
+    bsky = record["bsky"]
+    if bsky is not None:
+        _keys(bsky, ("post", "engagement"), f"papers[{paper_id}].bsky")
+        if not isinstance(bsky["post"], str) or not _BSKY_POST.fullmatch(bsky["post"]):
+            _fail(f"papers[{paper_id}].bsky.post must be a did/rkey pair")
+        _count(bsky["engagement"], f"papers[{paper_id}].bsky.engagement")
+    review = record["openreview"]
+    if review is not None:
+        _keys(review, ("checked", "forum", "venue"), f"papers[{paper_id}].openreview")
+        _day(review["checked"], f"papers[{paper_id}].openreview.checked")
+        if (review["forum"] is None) != (review["venue"] is None):
+            _fail(f"papers[{paper_id}].openreview forum and venue go together")
+        if review["forum"] is not None:
+            if not isinstance(review["forum"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", review["forum"], re.ASCII):
+                _fail(f"papers[{paper_id}].openreview.forum must be a forum ID")
+            _plain(review["venue"], f"papers[{paper_id}].openreview.venue")
+            if len(review["venue"]) > 120:
+                _fail(f"papers[{paper_id}].openreview.venue is too long")
     hn = record["hn"]
     if hn is not None:
         _keys(hn, ("id", "points", "comments"), f"papers[{paper_id}].hn")
@@ -171,14 +189,22 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
     return seen
 
 
+_BSKY_POST = re.compile(r"did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})/[a-z2-7]{13}\Z", re.ASCII)
+_STORY_KEY = {"hn": re.compile(r"[1-9][0-9]{0,11}\Z", re.ASCII), "bsky": re.compile(r"[a-z2-7]{12}\Z", re.ASCII)}
+
+
 def _history(history, generated):
-    _keys(history, ("hn",), "history")
-    readings = history["hn"]
+    _keys(history, tuple(_STORY_KEY), "history")
+    for source, pattern in _STORY_KEY.items():
+        _readings(history[source], source, pattern, generated)
+
+
+def _readings(readings, source, pattern, generated):
     if not isinstance(readings, list):
-        _fail("history.hn must be an array")
+        _fail(f"history.{source} must be an array")
     previous = None
     for index, reading in enumerate(readings):
-        where = f"history.hn[{index}]"
+        where = f"history.{source}[{index}]"
         _keys(reading, ("at", "points"), where)
         at = _stamp(reading["at"], f"{where}.at")
         if at > generated or (previous is not None and at <= previous):
@@ -187,8 +213,8 @@ def _history(history, generated):
         if not isinstance(reading["points"], dict):
             _fail(f"{where}.points must be an object")
         for story, points in reading["points"].items():
-            if not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story, re.ASCII):
-                _fail(f"{where}.points keys must be HN item numbers")
+            if not isinstance(story, str) or not pattern.fullmatch(story):
+                _fail(f"{where}.points keys must be {source} story IDs")
             _count(points, f"{where}.points[{story}]")
 
 
@@ -250,7 +276,7 @@ def _new(view, generated, papers):
 def validate(doc) -> None:
     """Raise ValueError unless *doc* satisfies the complete public schema."""
     _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "weights", "history", "papers", "views"), "document")
-    if type(doc["schema"]) is not int or doc["schema"] != 4:
+    if type(doc["schema"]) is not int or doc["schema"] != 5:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":

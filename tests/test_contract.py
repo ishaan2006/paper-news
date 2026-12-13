@@ -19,6 +19,43 @@ META = HF + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
 RSS = "https://rss.arxiv.org/rss/"
 ATOM = "https://export.arxiv.org/api/query"
 HN = "https://hn.algolia.com/api/v1/search_by_date"
+BSKY = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
+OPENREVIEW = "https://api2.openreview.net/notes/search"
+DID = "did:plc:" + "a" * 24
+
+
+def bsky_post(rkey, hours_ago, likes, links=(), card=None, media=None):
+    record = {"facets": [{"features": [{"$type": "app.bsky.richtext.facet#link", "uri": u}]} for u in links]}
+    if card:
+        record["embed"] = {"$type": "app.bsky.embed.external", "external": {"uri": card}}
+    if media:
+        record["embed"] = {"$type": "app.bsky.embed.recordWithMedia", "media": {"external": {"uri": media}}}
+    at = (NOW - dt.timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return {"uri": f"at://{DID}/app.bsky.feed.post/{rkey}", "indexedAt": at, "record": record,
+            "likeCount": likes, "repostCount": likes // 3, "quoteCount": 0}
+
+
+BSKY_LATEST = [  # C is in both pages; a zero-engagement bot post and a non-arXiv link add nothing
+    bsky_post("3aaaaaaaaaac2", 1, 23, links=[f"https://arxiv.org/abs/{C}"]),
+    bsky_post("3aaaaaaaaaah2", 3, 3, card=f"https://arxiv.org/abs/{H}v1"),
+    bsky_post("3aaaaaaaaaae2", 5, 5, media=f"https://arxiv.org/pdf/{E}"),
+    bsky_post("3aaaaaaaaaaf2", 0.5, 0, links=[f"https://arxiv.org/abs/{F}"]),
+    bsky_post("3aaaaaaaaaax2", 1, 40, links=["https://example.com/abs/2612.00004"]),
+]
+BSKY_TOP = [BSKY_LATEST[0], bsky_post("3aaaaaaaaaab2", 48, 38, links=[f"https://arxiv.org/abs/{B}"])]
+
+
+def openreview_notes(title):
+    if title.lower() != "index & search":
+        return []
+    def note(forum, venue, venueid):
+        return {"id": forum, "forum": forum, "content": {"title": {"value": "Index & Search"},
+                "venue": {"value": venue}, "venueid": {"value": venueid}}}
+    return [note("corrMirror1", "CoRR 2026", "dblp.org/journals/CORR/2026"),
+            note("wkshp_1", "ODI 2026 Poster", "NeurIPS.cc/2026/Workshop/ODI"),
+            note("abcDEF123", "ICLR 2027 Conference Submission", "ICLR.cc/2027/Conference/Submission")]
+
+
 HN_HITS = [  # cold start: only stories posted inside a window count; other hosts and URL-less stories are ignored
     {"objectID": "9002", "url": f"https://arxiv.org/pdf/{A}", "points": 5, "num_comments": 0, "created_at_i": int(NOW.timestamp()) - 3 * 86400},
     {"objectID": "9001", "url": f"https://arxiv.org/abs/{A}v2", "points": 42, "num_comments": 17, "created_at_i": int(NOW.timestamp()) - 7200},
@@ -115,6 +152,14 @@ def fake_get(url):
         if not window.isdigit() or query["tags"] != ["story"] or query["restrictSearchableAttributes"] != ["url"]:
             raise AssertionError(url)
         data = {"hits": HN_HITS}
+    elif url.startswith(BSKY + "?"):
+        query = parse_qs(urlsplit(url).query)
+        if query["q"] != ["domain:arxiv.org"] or "cursor" in query:
+            raise AssertionError(url)
+        data = {"posts": BSKY_LATEST if query["sort"] == ["latest"] else BSKY_TOP}
+    elif url.startswith(OPENREVIEW + "?"):
+        query = parse_qs(urlsplit(url).query)
+        data = {"notes": openreview_notes(query["term"][0].strip('"')), "count": 0}
     elif url.startswith(ATOM + "?"):
         query = parse_qs(urlsplit(url).query)
         ids = query["id_list"][0].split(",")
@@ -138,13 +183,20 @@ class Contract(unittest.TestCase):
         self.assertEqual(doc["papers"][B]["hn"], {"id": "9003", "points": 3, "comments": 1})
         self.assertEqual(doc["papers"][E]["hn"], {"id": "9007", "points": 25, "comments": 3})
         self.assertEqual({k for k, p in doc["papers"].items() if p["hn"]}, {A, B, E})
+        self.assertEqual(doc["papers"][C]["bsky"], {"post": DID + "/3aaaaaaaaaac2", "engagement": 30})
+        self.assertIsNone(doc["papers"][F]["bsky"])  # the bot post has no engagement
+        self.assertEqual(doc["papers"][A]["openreview"], {
+            "checked": "2026-12-11", "forum": "abcDEF123", "venue": "ICLR 2027 Conference Submission"})
+        self.assertEqual(doc["papers"][B]["openreview"], {"checked": "2026-12-11", "forum": None, "venue": None})
+        self.assertIsNone(doc["papers"][F]["openreview"])  # New-only papers are not looked up
+        self.assertEqual(len(doc["history"]["bsky"][0]["points"]), 5)
         self.assertEqual(doc["history"]["hn"], [{"at": doc["generated_at"], "points": {
             "9001": 42, "9002": 5, "9003": 3, "9006": 7, "9007": 25}}])
         for url in (RSS+"cs", RSS+"stat", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
             ET.fromstring(fake_get(url)[2])
         # Score = sum of weight * log1p(gain) / log1p(scale); scale = p90 of the source's gains.
-        for name, hours, order, scales in [("hot", 6, [A, H, E, C, B], {"hf": 20, "hn": 42}),
-                                           ("24h", 24, [A, B, H, E, C], {"hf": 72, "hn": 42})]:
+        for name, hours, order, scales in [("hot", 6, [A, H, C, E, B], {"hf": 20, "hn": 42, "bsky": 30}),
+                                           ("24h", 24, [A, H, B, C, E], {"hf": 72, "hn": 42, "bsky": 30})]:
             view = doc["views"][name]
             self.assertEqual(view["as_of"], stamp(0))
             self.assertEqual(view["baseline"], stamp(hours))
@@ -152,7 +204,11 @@ class Contract(unittest.TestCase):
             self.assertEqual(view["scales"], scales)
             self.assertEqual(doc["views"][name]["rows"][order.index(A)]["gains"]["hn"], 42)
             self.assertEqual(doc["views"][name]["rows"][order.index(E)], {
-                "id": E, "score": round(0.8 * math.log1p(25) / math.log1p(42), 6), "gains": {"hn": 25}, "hf": None})
+                "id": E, "score": round(0.8 * math.log1p(25) / math.log1p(42) + 0.5 * math.log1p(6) / math.log1p(30), 6),
+                "gains": {"hn": 25, "bsky": 6}, "hf": None})
+            # B's high-engagement Bluesky post predates both windows, so it adds nothing on a cold start
+            self.assertNotIn("bsky", doc["views"][name]["rows"][order.index(B)]["gains"])
+            self.assertEqual(doc["views"][name]["rows"][order.index(C)]["gains"]["bsky"], 30)
             for row in view["rows"]:
                 key = row["id"]
                 if key == E:

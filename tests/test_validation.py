@@ -83,6 +83,14 @@ class ValidationTests(unittest.TestCase):
             doc["papers"]["2612.00001"]["hn"] = bad
             mutations.append(doc)
 
+        for field, bad in (("bsky", {"post": "javascript:alert(1)/3aaaaaaaaaac2", "engagement": 1}),
+                           ("bsky", {"post": "did:plc:" + "a" * 24 + "/3aaaaaaaaaac2", "engagement": -1}),
+                           ("openreview", {"checked": "2026-12-11", "forum": "x/../y", "venue": "ICLR"}),
+                           ("openreview", {"checked": "2026-12-11", "forum": "abc", "venue": None})):
+            doc = copy.deepcopy(FIXTURE)
+            doc["papers"]["2612.00001"][field] = bad
+            mutations.append(doc)
+
         for mutated in mutations:
             with self.assertRaises(ValueError):
                 validate(mutated)

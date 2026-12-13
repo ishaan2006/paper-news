@@ -6,7 +6,7 @@ Each ranked entry shows the net change in Hugging Face Daily Papers votes over a
 
 | View | What it shows | Order |
 |---|---|---|
-| Hot | Papers with any arXiv subject that gained HF votes or HN points | Weighted attention score over about 6 hours |
+| Hot | Papers with any arXiv subject that gained HF votes, HN points or Bluesky reactions | Weighted attention score over about 6 hours |
 | 24h | Same eligibility, independent endpoints | Weighted attention score over about a day |
 | New | Latest nonempty announcement edition of each of the 20 arXiv archives | Date descending, deterministic shuffle within a date |
 | Saved | Your local bookmarks | Last saved first |
@@ -63,6 +63,8 @@ Replay pins every input by commit and SHA-256, caches each snapshot once and rep
 | `rss.arxiv.org/rss/{archive}` for all 20 archives (`ARCHIVES` in `scripts/arxiv.py`) | New announcements and fresh metadata. One feed per archive, because combined feeds stop at 2000 items. |
 | `export.arxiv.org/api/query` | Metadata for movers not in the current RSS editions, batches of 50 |
 | [hysts-bot-data/daily-papers](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional GitHub code links, at most once per UTC day |
+| [Bluesky search](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts) (`api.bsky.app`, no login) | Optional ranking signal. Two calls per build: the latest 100 and top 100 posts linking to arxiv.org. Unauthenticated search serves first pages only (page 2 returns 403, date filters are rejected). Reactions (likes + reposts + quotes) are kept for 26 h in `history.bsky`, keyed by a hash of the post URI. |
+| [OpenReview search](https://api2.openreview.net) | Optional venue badge, not used for ranking. Exact-title search for ranked papers, at most 20 per build, each paper re-checked once per UTC day, no retries (the search endpoint rate-limits in bursts). Listing endpoints require a bot challenge and are not used. |
 | [HN Algolia search](https://hn.algolia.com/api) | Optional ranking signal. One call per build for Hacker News stories linking to arXiv in the last 7 days. Points are kept for 26 h in `history.hn` so gains are measured inside each window. |
 | `huggingface.co/api/daily_papers` | Probe comparison only |
 
@@ -81,6 +83,7 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 |---|---|---|---|
 | `hf` | HF votes gained (below) | 1.0 | 5 |
 | `hn` | HN points gained by stories linking to the paper | 0.8 | 20 |
+| `bsky` | Bluesky likes + reposts + quotes gained by posts linking to the paper | 0.5 | 10 |
 
 - **Weights are static** (`WEIGHTS` in `scripts/ranking.py`) and express how much each source is trusted.
 - **Scales are dynamic**: a gain equal to the source's top 10% right now is worth one unit, whatever the source's units are.
@@ -90,7 +93,7 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 - Ties fall back to HF gain, then ID.
 - Every row publishes its raw `gains`, and each view publishes its `scales`, so `--check` recomputes and verifies every score.
 
-**HN gains.** A story's gain is its points now minus its points in the stored reading nearest the baseline. If there is no reading, a story posted after the baseline counts from zero; an older story is skipped, because its earlier points are unknown. HN failing never blocks a build: it just contributes nothing that hour.
+**HN and Bluesky gains.** A story's or post's gain is its count now minus its count in the stored reading nearest the baseline. If there is no reading, a story posted after the baseline counts from zero; an older story is skipped, because its earlier points are unknown. HN failing never blocks a build: it just contributes nothing that hour.
 
 **HF gains.**
 

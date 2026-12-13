@@ -77,5 +77,31 @@ class Sources(unittest.TestCase):
             with self.assertRaises(ValueError): sources._json(body)
 
 
+
+class OptionalSourceTests(unittest.TestCase):
+    def test_openreview_is_not_retried_but_other_hosts_are(self):
+        from unittest.mock import patch
+        from scripts import sources
+        calls = []
+        def fake(url, limit, timeout):
+            calls.append(url)
+            return 429, {"retry-after": "60"}, b""
+        with patch.object(sources, "_read_request", fake), patch.object(sources.time, "sleep", lambda _s: None):
+            sources.configure("live")
+            self.assertEqual(sources.get("https://api2.openreview.net/notes/search?term=x")[0], 429)
+            self.assertEqual(len(calls), 1)
+            calls.clear()
+            sources.get("https://hn.algolia.com/api/v1/search_by_date?x=1")
+            self.assertEqual(len(calls), 3)
+
+    def test_arxiv_links_are_recognized_in_every_form(self):
+        from scripts.sources import _arxiv_url_key
+        for url in ("https://arxiv.org/abs/2612.00001v2", "http://www.arxiv.org/pdf/2612.00001.pdf",
+                    "https://arxiv.org/html/2612.00001v1", "https://export.arxiv.org/abs/2612.00001"):
+            self.assertEqual(_arxiv_url_key(url), "2612.00001", url)
+        for url in ("https://example.com/abs/2612.00001", "https://arxiv.org/list/cs/new", None, "arxiv.org/abs/2612.00001"):
+            self.assertIsNone(_arxiv_url_key(url), url)
+
+
 if __name__ == "__main__":
     unittest.main()

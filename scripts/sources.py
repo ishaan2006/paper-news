@@ -18,6 +18,8 @@ COMMIT_URL = HUB + "/api/datasets/hysts-bot-data/daily-papers-stats/commits/main
 CODE_URL = HUB + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
 DAILY_URL = HUB + "/api/daily_papers"
 HN_URL = "https://hn.algolia.com/api/v1/search_by_date"
+BSKY_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
+OPENREVIEW_URL = "https://api2.openreview.net/notes/search"
 HEADERS = {"User-Agent": "PaperNews/1.0", "Accept-Encoding": "identity"}
 LIMITS = {"commits": 4 << 20, "counts": 16 << 20, "xml": 32 << 20,
           "daily": 32 << 20, "code": 128 << 20, "prior": 16 << 20}
@@ -100,6 +102,8 @@ def get(url: str):
     host = _host(url)
     is_arxiv = host in ("export.arxiv.org", "rss.arxiv.org", "arxiv.org")
     hub = host == "huggingface.co"
+    if host == "api2.openreview.net":
+        time.sleep(0.5)  # well under OpenReview's 180 requests/minute
     limit = LIMITS["xml"] if is_arxiv else LIMITS["counts"]
     if "/commits/" in url: limit = LIMITS["commits"]
     if "/daily_papers?" in url: limit = LIMITS["daily"]
@@ -107,7 +111,9 @@ def get(url: str):
     if is_arxiv and "api/query" in url: limit = LIMITS["xml"]
     if is_arxiv and _budget["arxiv"] >= 60: raise OSError("arXiv request budget exhausted")
     if hub and _budget["hub"] >= 30 and _mode == "live": raise OSError("Hub request budget exhausted")
-    for attempt in range(3):
+    # OpenReview search rate-limits in bursts; an optional badge is not worth waiting on.
+    last = 0 if host == "api2.openreview.net" else 2
+    for attempt in range(last + 1):
         if time.monotonic() - _budget["started"] >= 1200 and _mode == "live":
             raise OSError("request time budget exhausted")
         if is_arxiv:
@@ -120,10 +126,10 @@ def get(url: str):
         try:
             status, headers, body = _read_request(url, limit, 30)
         except (TimeoutError, socket.timeout, urllib.error.URLError, ConnectionError, OSError):
-            if attempt == 2:
+            if attempt == last:
                 return 0, {}, b""
             time.sleep((2, 8)[attempt]); continue
-        if status not in _RETRY or attempt == 2:
+        if status not in _RETRY or attempt == last:
             return status, headers, body
         delay = max((2, 8)[attempt], _retry_after(headers, lambda: datetime.now(timezone.utc)))
         if delay > 120: return status, headers, body
@@ -284,11 +290,11 @@ def fetch_codes(get):
     return result
 
 
-_HN_PATH = re.compile(r"/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5})(?:v[1-9][0-9]*)?(?:\.pdf)?/?\Z")
+_ARXIV_PATH = re.compile(r"/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5})(?:v[1-9][0-9]*)?(?:\.pdf)?/?\Z")
 
 
-def _hn_key(url):
-    """Map an HN story URL to a canonical arXiv ID, or None."""
+def _arxiv_url_key(url):
+    """Map an arxiv.org abs/pdf/html URL to a canonical arXiv ID, or None."""
     if not isinstance(url, str):
         return None
     try:
@@ -297,7 +303,7 @@ def _hn_key(url):
         return None
     if parts.scheme not in ("http", "https") or parts.hostname not in ("arxiv.org", "www.arxiv.org", "export.arxiv.org"):
         return None
-    match = _HN_PATH.search(parts.path)
+    match = _ARXIV_PATH.search(parts.path)
     if not match:
         return None
     try:
@@ -323,7 +329,7 @@ def fetch_hn(get, now):
     for hit in hits:
         if not isinstance(hit, dict):
             raise ValueError("invalid HN hit")
-        key = _hn_key(hit.get("url"))
+        key = _arxiv_url_key(hit.get("url"))
         story = hit.get("objectID")
         numbers = (hit.get("points"), hit.get("num_comments"), hit.get("created_at_i"))
         if key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story) or story in seen:
@@ -336,6 +342,103 @@ def fetch_hn(get, now):
     for stories in papers.values():
         stories.sort(key=lambda x: (-x["points"], -x["comments"], int(x["id"])))
     return papers
+
+
+_DID = re.compile(r"did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\Z")
+_RKEY = re.compile(r"[a-z2-7]{13}\Z")
+
+
+def _bsky_links(post):
+    """Every link a post carries: rich-text facets, link cards and quote-with-media cards."""
+    record = post.get("record") if isinstance(post.get("record"), dict) else {}
+    links = []
+    for facet in record.get("facets") or []:
+        for feature in (facet.get("features") or []) if isinstance(facet, dict) else []:
+            if isinstance(feature, dict):
+                links.append(feature.get("uri"))
+    for embed in (record.get("embed"), post.get("embed")):
+        if isinstance(embed, dict):
+            for holder in (embed, embed.get("media")):
+                if isinstance(holder, dict) and isinstance(holder.get("external"), dict):
+                    links.append(holder["external"].get("uri"))
+    return links
+
+
+def fetch_bsky(get, now):
+    """Bluesky posts linking to arXiv: {paper id: [post, ...]}, best first.
+
+    Unauthenticated search serves only the first page, so this reads the latest 100 and the
+    top 100 posts. Each post is {"id": stable hash, "post": "did/rkey", "engagement", "created"}."""
+    import base64, hashlib
+    posts = {}
+    for sort in ("latest", "top"):
+        data = _fetch_json(get, BSKY_URL + "?" + urllib.parse.urlencode(
+            {"q": "domain:arxiv.org", "sort": sort, "limit": 100}), LIMITS["daily"])
+        rows = data.get("posts") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("Bluesky response must contain a posts array")
+        for post in rows:
+            if isinstance(post, dict) and isinstance(post.get("uri"), str):
+                posts[post["uri"]] = post
+    papers = {}
+    for uri, post in posts.items():
+        parts = uri.removeprefix("at://").split("/")
+        if len(parts) != 3 or parts[1] != "app.bsky.feed.post" or not _DID.fullmatch(parts[0]) or not _RKEY.fullmatch(parts[2]):
+            continue
+        counts = [post.get(k) for k in ("likeCount", "repostCount", "quoteCount")]
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts):
+            continue
+        try:
+            created = datetime.fromisoformat(post["indexedAt"].replace("Z", "+00:00"))
+        except (KeyError, AttributeError, TypeError, ValueError):
+            continue
+        if created.tzinfo is None or created > now + timedelta(minutes=5):
+            continue
+        keys = {k for k in map(_arxiv_url_key, _bsky_links(post)) if k}
+        digest = base64.b32encode(hashlib.sha256(uri.encode()).digest()).decode().lower()[:12]
+        entry = {"id": digest, "post": f"{parts[0]}/{parts[2]}", "engagement": sum(counts),
+                 "created": int(created.timestamp())}
+        for key in keys:
+            papers.setdefault(key, []).append(dict(entry))
+    for entries in papers.values():
+        entries.sort(key=lambda x: (-x["engagement"], x["id"]))
+    return papers
+
+
+def _title_key(title):
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", title.lower()).split())
+
+
+def fetch_openreview(get, title):
+    """Best OpenReview forum whose title equals *title*: {"forum", "venue"} or None.
+
+    Prefers main-track over workshop entries, newer years, and decided over pending venues;
+    dblp/CoRR mirror records are ignored."""
+    wanted = _title_key(title)
+    if len(wanted) < 12:
+        return None
+    url = OPENREVIEW_URL + "?" + urllib.parse.urlencode(
+        {"term": '"' + title.replace('"', " ") + '"', "source": "forum", "limit": 10})
+    data = _fetch_json(get, url, LIMITS["daily"])
+    notes = data.get("notes") if isinstance(data, dict) else None
+    if not isinstance(notes, list):
+        raise ValueError("OpenReview response must contain a notes array")
+    found = []
+    for note in notes:
+        if not isinstance(note, dict) or not isinstance(note.get("content"), dict):
+            continue
+        content = note["content"]
+        value = lambda k: (content.get(k) or {}).get("value") if isinstance(content.get(k), dict) else None
+        note_title, venue, venueid, forum = value("title"), value("venue"), value("venueid"), note.get("forum")
+        if not all(isinstance(x, str) for x in (note_title, venue, venueid, forum)) or _title_key(note_title) != wanted:
+            continue
+        if venueid.startswith(("dblp.org", "OpenReview.net/Public_Article")) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", forum):
+            continue
+        venue = " ".join(venue.split())[:120]
+        years = [int(y) for y in re.findall(r"\b(20[0-9]{2})\b", venue)]
+        pending = bool(re.search(r"Submission|Submitted", venue))
+        found.append(((("/Workshop/" in venueid), -max(years, default=0), pending, forum), {"forum": forum, "venue": venue}))
+    return min(found)[1] if found else None
 
 
 def daily(get, date):

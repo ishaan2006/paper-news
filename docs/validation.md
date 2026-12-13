@@ -96,3 +96,14 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
 - Offline: 57/57 on Python 3.15 and 3.12. Contract fixture orders: Hot A, H, E, C, B; 24h A, B, H, E, C. Both match a hand calculation, and E ranks only through HN.
 - Live, cold from schema 3: exit 0, valid. Hot 27 rows (3 with HN gains), scales HF 5 (Sunday p90 below floor), HN 31. 24h 110 rows (10 with HN gains). 70,319 B / 19,214 B gzip.
 - Second live build from the first: exit 0, `history.hn` holds 2 readings.
+
+## Bluesky and OpenReview (schema 5)
+
+2026-12-13. Bluesky joined the score (weight 0.5, floor 10), and OpenReview venue badges were added.
+
+- Offline: 61/61.
+  - Contract orders: Hot A, H, C, E, B; 24h A, H, B, C, E.
+  - B's old high-engagement Bluesky post adds nothing on a cold start, and the zero-engagement bot post gets no link.
+- Live, cold from schema 4: exit 0, valid, 157 s, 97,215 B / 27,730 B gzip.
+  - Hot 30 rows (HN 3, Bluesky 1); 24h 139 rows (HN 10, Bluesky 30).
+  - History: 193 Bluesky posts, 74 HN stories. OpenReview: 40 checked, 1 matched.

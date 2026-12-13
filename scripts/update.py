@@ -121,23 +121,25 @@ def _edition(previous, source, now, get):
         return kept, {}, False
 
 
-HN_HISTORY_HOURS = 26
+HISTORY_HOURS = 26
+STORY_SOURCES = {"hn": "points", "bsky": "engagement"}  # source -> the count each story accumulates
+OPENREVIEW_LOOKUPS = 20  # per build; ranked papers are checked at most once per UTC day
 
 
-def _hn_history(old, now):
-    """Previous HN readings (story ID -> points) newer than the longest window plus tolerance."""
-    readings = (old or {}).get("history", {}).get("hn", [])
+def _story_history(old, source, now):
+    """Previous readings (story ID -> count) of *source* newer than the longest window plus tolerance."""
+    readings = (old or {}).get("history", {}).get(source, [])
     keep = []
     for reading in readings:
         at = _parse_stamp(reading["at"])
-        if at < now and now - at <= dt.timedelta(hours=HN_HISTORY_HOURS):
+        if at < now and now - at <= dt.timedelta(hours=HISTORY_HOURS):
             keep.append(copy.deepcopy(reading))
     return keep
 
 
-def _hn_gains(stories_by_paper, history, base):
-    """HN points gained since *base*: stories absent from the baseline reading count from zero
-    only if they were posted after it; otherwise their earlier points are unknown and skipped."""
+def _story_gains(stories_by_paper, history, base, field):
+    """Count gained since *base*: stories absent from the baseline reading count from zero
+    only if they were posted after it; otherwise their earlier count is unknown and skipped."""
     near = [r for r in history if abs(_parse_stamp(r["at"]) - base) <= dt.timedelta(hours=1)]
     reading = min(near, key=lambda r: (abs(_parse_stamp(r["at"]) - base), r["at"]))["points"] if near else {}
     cutoff = base.timestamp()
@@ -146,12 +148,36 @@ def _hn_gains(stories_by_paper, history, base):
         gain = 0
         for story in stories:
             if story["id"] in reading:
-                gain += max(0, story["points"] - reading[story["id"]])
+                gain += max(0, story[field] - reading[story["id"]])
             elif story["created"] > cutoff:
-                gain += story["points"]
+                gain += story[field]
         if gain > 0:
             gains[key] = gain
     return gains
+
+
+def _openreview(papers, order, old, now, get):
+    """Attach venue badges to ranked papers, re-checking each at most once per UTC day."""
+    today = _stamp(now)[:10]
+    prior = (old or {}).get("papers", {})
+    budget, failures = OPENREVIEW_LOOKUPS, 0
+    for key in papers:
+        papers[key]["openreview"] = copy.deepcopy(prior.get(key, {}).get("openreview"))
+    for key in order:
+        cached = papers[key]["openreview"]
+        if cached and cached["checked"] == today:
+            continue
+        if budget <= 0 or failures >= 3:
+            break
+        budget -= 1
+        try:
+            match = sources.fetch_openreview(get, papers[key]["title"])
+        except (OSError, ValueError) as exc:
+            failures += 1
+            LOG.warning("OpenReview lookup failed: %s", exc)
+            continue
+        papers[key]["openreview"] = {"checked": today, "forum": match and match["forum"],
+                                     "venue": match and match["venue"]}
 
 
 def _atom_batches(ids):
@@ -235,6 +261,10 @@ def _source_class(url):
         return "atom"
     if parts.hostname == "hn.algolia.com":
         return "hn"
+    if parts.hostname == "api.bsky.app":
+        return "bsky"
+    if parts.hostname == "api2.openreview.net":
+        return "openreview"
     return "other"
 
 
@@ -321,13 +351,15 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
         stats["feeds"][source] = {"status": feeds[source]["status"], "date": feeds[source]["date"]}
     stats["cache_hits"] = cache_hits
 
-    # HN is optional: a failure removes its contribution for this build and never blocks it.
-    try:
-        hn_stories = sources.fetch_hn(get, now)
-    except (OSError, ValueError) as exc:
-        LOG.warning("optional HN lookup failed: %s", exc)
-        hn_stories = None
-    hn_history = _hn_history(old, now)
+    # Discussion sources are optional: a failure removes their contribution and never blocks a build.
+    stories, histories = {}, {}
+    for source, fetch in (("hn", sources.fetch_hn), ("bsky", sources.fetch_bsky)):
+        try:
+            stories[source] = fetch(get, now)
+        except (OSError, ValueError) as exc:
+            LOG.warning("optional %s lookup failed: %s", source, exc)
+            stories[source] = None
+        histories[source] = _story_history(old, source, now)
 
     samples, endpoint_sha = {}, {}
     selected = {"T": None, "P": None, "Bhot": None, "Bday": None}
@@ -380,8 +412,9 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
         base_text = _stamp(base)
         stats["short_spans"][name] = sum(row["from"] > base_text for row in hf_rows)
         by_source = {"hf": {row["id"]: row["total"] - row["before"] for row in hf_rows}}
-        if hn_stories is not None:
-            by_source["hn"] = _hn_gains(hn_stories, hn_history, base)
+        for source, field in STORY_SOURCES.items():
+            if stories[source] is not None:
+                by_source[source] = _story_gains(stories[source], histories[source], base, field)
         combined, scales[name] = ranking.combine(by_source)
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
         provisional[name] = [dict(row, hf=detail.get(row["id"])) for row in combined]
@@ -475,19 +508,26 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
             prior = old.get("papers", {}).get(key, {}) if old else {}
             paper["code"] = sources.safe_code(prior.get("code"))
 
+    display = {"hn": ("id", "points", "comments"), "bsky": ("post", "engagement")}
     for key, paper in papers.items():
-        if hn_stories is not None:
-            best = (hn_stories.get(key) or [None])[0]
-            paper["hn"] = {k: best[k] for k in ("id", "points", "comments")} if best else None
-        else:
-            paper["hn"] = (old.get("papers", {}).get(key, {}) if old else {}).get("hn")
-    if hn_stories is not None:
-        hn_history.append({"at": _stamp(now), "points": {
-            story["id"]: story["points"] for stories in hn_stories.values() for story in stories}})
+        for source, fields in display.items():
+            if stories[source] is not None:
+                best = (stories[source].get(key) or [None])[0]
+                # a zero-engagement post (typically an announcement bot) is not worth a link
+                paper[source] = {k: best[k] for k in fields} if best and best[STORY_SOURCES[source]] > 0 else None
+            else:
+                paper[source] = (old.get("papers", {}).get(key, {}) if old else {}).get(source)
+    for source, field in STORY_SOURCES.items():
+        if stories[source] is not None:
+            # shortcut: history rides in the public artifact (~100 KB); split it out if payload matters
+            histories[source].append({"at": _stamp(now), "points": {
+                story["id"]: story[field] for entries in stories[source].values() for story in entries}})
+    ranked_order = [row["id"] for name in ("hot", "24h") for row in views[name]["rows"] if row["id"] in papers]
+    _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get)
 
-    doc = {"schema": 4, "generated_at": _stamp(now), "source": "archive",
+    doc = {"schema": 5, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
-           "weights": dict(ranking.WEIGHTS), "history": {"hn": hn_history},
+           "weights": dict(ranking.WEIGHTS), "history": histories,
            "papers": papers,
            "views": {"hot": views["hot"], "24h": views["24h"],
                      "new": {"feeds": feeds_out, "rows": new_rows}}}
@@ -535,8 +575,8 @@ def _read_previous(path, get, now):
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid previous artifact") from exc
-    if isinstance(value, dict) and value.get("schema") in (1, 2, 3):
-        # older schemas lack all-archive feeds (1), HN fields (2) or weighted rows (3); rebuild
+    if isinstance(value, dict) and value.get("schema") in (1, 2, 3, 4):
+        # older schemas lack all-archive feeds (1), HN (2), weighted rows (3) or Bluesky/OpenReview (4)
         LOG.warning("previous artifact uses retired schema %s; starting cold", value["schema"])
         return None
     validate(value)

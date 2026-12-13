@@ -72,8 +72,8 @@ def usable(samples, end, base):
 
 # Cross-source attention score. Weights are static trust levels; scales are dynamic per build,
 # so one unit means "as large as a top-10% mover on that source" whatever the source's units.
-WEIGHTS = {"hf": 1.0, "hn": 0.8}
-FLOORS = {"hf": 5, "hn": 20}  # a quiet source cannot make a tiny gain look like a top mover
+WEIGHTS = {"hf": 1.0, "hn": 0.8, "bsky": 0.5}
+FLOORS = {"hf": 5, "hn": 20, "bsky": 10}  # a quiet source cannot make a tiny gain look like a top mover
 
 
 def scale(gains, floor):
