@@ -6,8 +6,8 @@ Each ranked entry shows the net change in Hugging Face Daily Papers votes over a
 
 | View | What it shows | Order |
 |---|---|---|
-| Hot | Papers tracked by HF Daily Papers with any arXiv subject and a positive vote change | Most net votes gained over about 6 hours |
-| 24h | Same eligibility, independent endpoints | Most net votes gained over about a day |
+| Hot | Papers with any arXiv subject that gained HF votes or HN points | Weighted attention score over about 6 hours |
+| 24h | Same eligibility, independent endpoints | Weighted attention score over about a day |
 | New | Latest nonempty announcement edition of each of the 20 arXiv archives | Date descending, deterministic shuffle within a date |
 | Saved | Your local bookmarks | Last saved first |
 
@@ -63,16 +63,40 @@ Replay pins every input by commit and SHA-256, caches each snapshot once and rep
 | `rss.arxiv.org/rss/{archive}` for all 20 archives (`ARCHIVES` in `scripts/arxiv.py`) | New announcements and fresh metadata. One feed per archive, because combined feeds stop at 2000 items. |
 | `export.arxiv.org/api/query` | Metadata for movers not in the current RSS editions, batches of 50 |
 | [hysts-bot-data/daily-papers](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional GitHub code links, at most once per UTC day |
-| [HN Algolia search](https://hn.algolia.com/api) | Optional. One call per build for Hacker News stories linking to arXiv in the last 7 days; shown as an "HN" link on matching papers, never used for ranking. |
+| [HN Algolia search](https://hn.algolia.com/api) | Optional ranking signal. One call per build for Hacker News stories linking to arXiv in the last 7 days. Points are kept for 26 h in `history.hn` so gains are measured inside each window. |
 | `huggingface.co/api/daily_papers` | Probe comparison only |
 
 Per hourly build, including retries: 30 Hub requests, 60 arXiv requests (20 RSS feeds plus up to 25 Atom batches and retries), 20 minutes. All arXiv requests are serialized at least 3 seconds apart, per the [arXiv API terms](https://info.arxiv.org/help/api/tou.html). Retries cover timeouts, connection errors, 408, 429 and 5xx, at most two extra attempts, honoring Retry-After.
 
 ## How ranking works
 
+**Weighted score.** Each source's gain inside the window is turned into units and summed:
+
+```
+score = Σ  weight[s] · log(1 + gain[s]) / log(1 + scale[s])
+scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build)
+```
+
+| Source | Gain inside the window | Weight | Floor |
+|---|---|---|---|
+| `hf` | HF votes gained (below) | 1.0 | 5 |
+| `hn` | HN points gained by stories linking to the paper | 0.8 | 20 |
+
+- **Weights are static** (`WEIGHTS` in `scripts/ranking.py`) and express how much each source is trusted.
+- **Scales are dynamic**: a gain equal to the source's top 10% right now is worth one unit, whatever the source's units are.
+- The log keeps one viral spike from swamping everything.
+- The floors stop a quiet source from making a tiny gain look like a top mover.
+- Papers that rise on several sources rank above single-source papers.
+- Ties fall back to HF gain, then ID.
+- Every row publishes its raw `gains`, and each view publishes its `scales`, so `--check` recomputes and verifies every score.
+
+**HN gains.** A story's gain is its points now minus its points in the stored reading nearest the baseline. If there is no reading, a story posted after the baseline counts from zero; an older story is skipped, because its earlier points are unknown. HN failing never blocks a build: it just contributes nothing that hour.
+
+**HF gains.**
+
 For each view the build picks real archive revisions: the latest revision `T` (no older than 3 hours), an optional previous reading `P` up to 2 hours before `T`, and a baseline closest to 6 hours (Hot) or 24 hours (24h) before `T`, within one hour of tolerance.
 
-A paper's gain is `total at T − count at its earliest available reading` among the baseline and the interior readings. There is no extrapolation and no summing of increments: a series 40 → 55 → 41 gains one vote. A first-ever reading is never a gain. Rows sort by gain, then by longer measured span, then by ID.
+A paper's gain is `total at T − count at its earliest available reading` among the baseline and the interior readings. There is no extrapolation and no summing of increments: a series 40 → 55 → 41 gains one vote. A first-ever reading is never a gain. This HF gain is the `hf` input to the score above.
 
 **Shorter intervals.** If a paper is absent from the baseline but present at an interior reading, its gain is measured from that later reading. The page shows the actual span, for example "+7 HF votes in 1h", labeled "Shorter history".
 
@@ -80,6 +104,7 @@ A paper's gain is `total at T − count at its earliest available reading` among
 
 ## Coverage biases
 
+- HN overlaps little with HF (on 13 Dec, 14 of 73 HN arXiv papers were HF-tracked), so HN mostly adds papers HF misses rather than reordering HF's list.
 - HF Daily Papers attention concentrates in AI and ML. Hot and 24h include any arXiv subject, but in practice they are mostly `cs`; physics, math and biology papers rarely get HF votes. New is the full-coverage view.
 - Eligibility uses any arXiv classification, including secondary listings. Subject filters match a class (`cs.LG`) or a whole archive (`math`). Current arXiv classifications are used, and they can differ from historical ones.
 - Revision times approximate collection times. Individual vote timestamps are not available.

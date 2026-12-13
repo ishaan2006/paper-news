@@ -93,8 +93,8 @@ def _paper(record, paper_id, generated):
             _fail(f"papers[{paper_id}].code is not a canonical safe GitHub URL")
 
 
-def _ranked(view, name, generated, hot_hours, papers):
-    _keys(view, ("status", "as_of", "baseline", "missing", "rows"), f"views.{name}")
+def _ranked(view, name, generated, hot_hours, papers, weights):
+    _keys(view, ("status", "as_of", "baseline", "missing", "rows", "scales"), f"views.{name}")
     status = view["status"]
     if status not in ("ok", "partial", "carried", "unavailable"):
         _fail(f"views.{name}.status is invalid")
@@ -104,10 +104,16 @@ def _ranked(view, name, generated, hot_hours, papers):
     rows = view["rows"]
     if not isinstance(rows, list):
         _fail(f"views.{name}.rows must be an array")
+    scales = view["scales"]
+    if not isinstance(scales, dict) or not set(scales) <= set(weights):
+        _fail(f"views.{name}.scales must map known sources")
+    for source, value in scales.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            _fail(f"views.{name}.scales.{source} must be a positive integer")
     as_of = _stamp(view["as_of"], f"views.{name}.as_of", nullable=True)
     baseline = _stamp(view["baseline"], f"views.{name}.baseline", nullable=True)
     if status == "unavailable":
-        if as_of is not None or baseline is not None or missing != 0 or rows:
+        if as_of is not None or baseline is not None or missing != 0 or rows or scales:
             _fail(f"views.{name} unavailable status has inconsistent values")
         return set()
     if as_of is None or baseline is None or baseline >= as_of:
@@ -124,29 +130,66 @@ def _ranked(view, name, generated, hot_hours, papers):
     if abs((as_of - baseline) - timedelta(hours=target)) > timedelta(seconds=3600):
         _fail(f"views.{name} endpoints are outside nominal tolerance")
 
+    from scripts.ranking import score
     seen = set()
     keys = []
     for index, row in enumerate(rows):
         where = f"views.{name}.rows[{index}]"
-        _keys(row, ("id", "from", "before", "total"), where)
+        _keys(row, ("id", "score", "gains", "hf"), where)
         paper_id = row["id"]
         _id(paper_id, f"{where}.id")
         if paper_id in seen:
             _fail(f"views.{name} contains duplicate IDs")
         seen.add(paper_id)
-        start = _stamp(row["from"], f"{where}.from")
-        if not baseline <= start < as_of:
-            _fail(f"{where}.from must be within the comparison interval")
-        _count(row["before"], f"{where}.before")
-        _count(row["total"], f"{where}.total")
-        if row["total"] <= row["before"]:
-            _fail(f"{where} must show a positive gain")
+        gains = row["gains"]
+        if not isinstance(gains, dict) or not gains or not set(gains) <= set(scales):
+            _fail(f"{where}.gains must be nonempty and use scaled sources")
+        for source, gain in gains.items():
+            _count(gain, f"{where}.gains.{source}")
+            if gain <= 0:
+                _fail(f"{where}.gains.{source} must be positive")
+        hf = row["hf"]
+        if ("hf" in gains) != (hf is not None):
+            _fail(f"{where}.hf detail must accompany an HF gain")
+        if hf is not None:
+            _keys(hf, ("from", "before", "total"), f"{where}.hf")
+            start = _stamp(hf["from"], f"{where}.hf.from")
+            if not baseline <= start < as_of:
+                _fail(f"{where}.hf.from must be within the comparison interval")
+            _count(hf["before"], f"{where}.hf.before")
+            _count(hf["total"], f"{where}.hf.total")
+            if hf["total"] - hf["before"] != gains["hf"]:
+                _fail(f"{where}.hf detail does not match its gain")
+        value = row["score"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != score(gains, scales, weights):
+            _fail(f"{where}.score does not match its gains, scales and weights")
         if paper_id not in papers:
             _fail(f"{where} has no paper metadata")
-        keys.append((row["before"] - row["total"], row["from"], paper_id))
+        keys.append((-value, -gains.get("hf", 0), paper_id))
     if keys != sorted(keys):
-        _fail(f"views.{name}.rows are not in canonical gain order")
+        _fail(f"views.{name}.rows are not in canonical score order")
     return seen
+
+
+def _history(history, generated):
+    _keys(history, ("hn",), "history")
+    readings = history["hn"]
+    if not isinstance(readings, list):
+        _fail("history.hn must be an array")
+    previous = None
+    for index, reading in enumerate(readings):
+        where = f"history.hn[{index}]"
+        _keys(reading, ("at", "points"), where)
+        at = _stamp(reading["at"], f"{where}.at")
+        if at > generated or (previous is not None and at <= previous):
+            _fail(f"{where}.at must increase and not be in the future")
+        previous = at
+        if not isinstance(reading["points"], dict):
+            _fail(f"{where}.points must be an object")
+        for story, points in reading["points"].items():
+            if not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story, re.ASCII):
+                _fail(f"{where}.points keys must be HN item numbers")
+            _count(points, f"{where}.points[{story}]")
 
 
 def _new(view, generated, papers):
@@ -206,8 +249,8 @@ def _new(view, generated, papers):
 
 def validate(doc) -> None:
     """Raise ValueError unless *doc* satisfies the complete public schema."""
-    _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "papers", "views"), "document")
-    if type(doc["schema"]) is not int or doc["schema"] != 3:
+    _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "weights", "history", "papers", "views"), "document")
+    if type(doc["schema"]) is not int or doc["schema"] != 4:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":
@@ -227,8 +270,12 @@ def validate(doc) -> None:
     views = doc["views"]
     _keys(views, ("hot", "24h", "new"), "views")
     referenced = set()
+    from scripts.ranking import WEIGHTS
+    if doc["weights"] != WEIGHTS:
+        _fail("weights must match the published ranking weights")
+    _history(doc["history"], generated)
     for name in ("hot", "24h"):
-        referenced.update(_ranked(views[name], name, generated, hot_hours, papers))
+        referenced.update(_ranked(views[name], name, generated, hot_hours, papers, doc["weights"]))
     referenced.update(_new(views["new"], generated, papers))
     if set(papers) != referenced:
         _fail("papers must equal the union of IDs in all published rows")

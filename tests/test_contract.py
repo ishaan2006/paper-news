@@ -2,6 +2,7 @@
 import datetime as dt
 import hashlib
 import json
+import math
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,13 +19,14 @@ META = HF + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
 RSS = "https://rss.arxiv.org/rss/"
 ATOM = "https://export.arxiv.org/api/query"
 HN = "https://hn.algolia.com/api/v1/search_by_date"
-HN_HITS = [  # best story per paper wins; other hosts, URL-less and unpublished papers are ignored
-    {"objectID": "9002", "url": f"https://arxiv.org/pdf/{A}", "points": 5, "num_comments": 0},
-    {"objectID": "9001", "url": f"https://arxiv.org/abs/{A}v2", "points": 42, "num_comments": 17},
-    {"objectID": "9003", "url": f"https://www.arxiv.org/pdf/{B}v2.pdf", "points": 3, "num_comments": 1},
-    {"objectID": "9004", "url": f"https://example.com/abs/{C}", "points": 99, "num_comments": 9},
-    {"objectID": "9005", "url": None, "points": 50, "num_comments": 4},
-    {"objectID": "9006", "url": f"https://arxiv.org/abs/{G}", "points": 7, "num_comments": 2},
+HN_HITS = [  # cold start: only stories posted inside a window count; other hosts and URL-less stories are ignored
+    {"objectID": "9002", "url": f"https://arxiv.org/pdf/{A}", "points": 5, "num_comments": 0, "created_at_i": int(NOW.timestamp()) - 3 * 86400},
+    {"objectID": "9001", "url": f"https://arxiv.org/abs/{A}v2", "points": 42, "num_comments": 17, "created_at_i": int(NOW.timestamp()) - 7200},
+    {"objectID": "9003", "url": f"https://www.arxiv.org/pdf/{B}v2.pdf", "points": 3, "num_comments": 1, "created_at_i": int(NOW.timestamp()) - 30 * 3600},
+    {"objectID": "9004", "url": f"https://example.com/abs/{C}", "points": 99, "num_comments": 9, "created_at_i": int(NOW.timestamp()) - 3600},
+    {"objectID": "9005", "url": None, "points": 50, "num_comments": 4, "created_at_i": int(NOW.timestamp()) - 3600},
+    {"objectID": "9006", "url": f"https://arxiv.org/abs/{G}", "points": 7, "num_comments": 2, "created_at_i": int(NOW.timestamp()) - 40 * 3600},
+    {"objectID": "9007", "url": f"https://arxiv.org/html/{E}v1", "points": 25, "num_comments": 3, "created_at_i": int(NOW.timestamp()) - 7200},
 ]
 HOURS = [0, 1, 6, 24, 26]
 SHA = {h: f"{h+1:040x}" for h in HOURS}
@@ -134,21 +136,32 @@ class Contract(unittest.TestCase):
         self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES)
         self.assertEqual(doc["papers"][A]["hn"], {"id": "9001", "points": 42, "comments": 17})
         self.assertEqual(doc["papers"][B]["hn"], {"id": "9003", "points": 3, "comments": 1})
-        self.assertEqual({k for k, p in doc["papers"].items() if p["hn"]}, {A, B})
+        self.assertEqual(doc["papers"][E]["hn"], {"id": "9007", "points": 25, "comments": 3})
+        self.assertEqual({k for k, p in doc["papers"].items() if p["hn"]}, {A, B, E})
+        self.assertEqual(doc["history"]["hn"], [{"at": doc["generated_at"], "points": {
+            "9001": 42, "9002": 5, "9003": 3, "9006": 7, "9007": 25}}])
         for url in (RSS+"cs", RSS+"stat", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
             ET.fromstring(fake_get(url)[2])
-        for name, hours, order in [("hot", 6, [H, A, C, B]), ("24h", 24, [B, H, A, C])]:
+        # Score = sum of weight * log1p(gain) / log1p(scale); scale = p90 of the source's gains.
+        for name, hours, order, scales in [("hot", 6, [A, H, E, C, B], {"hf": 20, "hn": 42}),
+                                           ("24h", 24, [A, B, H, E, C], {"hf": 72, "hn": 42})]:
             view = doc["views"][name]
             self.assertEqual(view["as_of"], stamp(0))
             self.assertEqual(view["baseline"], stamp(hours))
             self.assertEqual([r["id"] for r in view["rows"]], order)
+            self.assertEqual(view["scales"], scales)
+            self.assertEqual(doc["views"][name]["rows"][order.index(A)]["gains"]["hn"], 42)
+            self.assertEqual(doc["views"][name]["rows"][order.index(E)], {
+                "id": E, "score": round(0.8 * math.log1p(25) / math.log1p(42), 6), "gains": {"hn": 25}, "hf": None})
             for row in view["rows"]:
                 key = row["id"]
+                if key == E:
+                    continue
                 baseline = 1 if key == C else hours
-                self.assertEqual(row["from"], stamp(baseline))
-                self.assertEqual(row["before"], VALUES[key][HOURS.index(baseline)])
-                self.assertEqual(row["total"], VALUES[key][0])
-                self.assertGreater(row["total"], row["before"])
+                self.assertEqual(row["hf"]["from"], stamp(baseline))
+                self.assertEqual(row["hf"]["before"], VALUES[key][HOURS.index(baseline)])
+                self.assertEqual(row["hf"]["total"], VALUES[key][0])
+                self.assertEqual(row["gains"]["hf"], VALUES[key][0] - row["hf"]["before"])
         ordered = sorted([A, E, F], key=lambda i: hashlib.sha256(("2026-12-11|"+i).encode()).digest())
         self.assertEqual([r["id"] for r in doc["views"]["new"]["rows"]], ordered)
 

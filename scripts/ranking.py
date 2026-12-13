@@ -1,6 +1,7 @@
 """Pure ranking helpers for archive observations and arXiv editions."""
 
 from datetime import timedelta
+import math
 import hashlib
 
 
@@ -67,3 +68,34 @@ def usable(samples, end, base):
         return False
     baseline = samples[base]
     return sum(paper_id in samples[end] for paper_id in baseline) / len(baseline) >= 0.9
+
+
+# Cross-source attention score. Weights are static trust levels; scales are dynamic per build,
+# so one unit means "as large as a top-10% mover on that source" whatever the source's units.
+WEIGHTS = {"hf": 1.0, "hn": 0.8}
+FLOORS = {"hf": 5, "hn": 20}  # a quiet source cannot make a tiny gain look like a top mover
+
+
+def scale(gains, floor):
+    """Nearest-rank 90th percentile of positive gains, never below *floor*."""
+    values = sorted(g for g in gains if g > 0)
+    if not values:
+        return floor
+    return max(floor, values[-(-9 * len(values) // 10) - 1])
+
+
+def score(gains, scales, weights=WEIGHTS):
+    total = sum(weights[s] * math.log1p(g) / math.log1p(scales[s]) for s, g in gains.items())
+    return round(total, 6)
+
+
+def combine(by_source, weights=WEIGHTS, floors=FLOORS):
+    """Merge {source: {id: positive gain}} into rows sorted by score, then HF gain, then ID."""
+    scales = {s: scale(g.values(), floors[s]) for s, g in by_source.items() if g}
+    ids = sorted({key for g in by_source.values() for key in g})
+    rows = []
+    for key in ids:
+        gains = {s: g[key] for s, g in by_source.items() if g.get(key, 0) > 0}
+        rows.append({"id": key, "score": score(gains, scales, weights), "gains": gains})
+    rows.sort(key=lambda r: (-r["score"], -r["gains"].get("hf", 0), r["id"]))
+    return rows, scales

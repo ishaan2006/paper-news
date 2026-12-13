@@ -307,7 +307,10 @@ def _hn_key(url):
 
 
 def fetch_hn(get, now):
-    """Best HN story per arXiv ID over the last 7 days: {id: {"id", "points", "comments"}}."""
+    """HN stories linking to arXiv over the last 7 days: {paper id: [story, ...]}.
+
+    Each story is {"id", "points", "comments", "created"} with created in Unix seconds,
+    sorted best first (points, comments, lower story ID)."""
     since = int((now - timedelta(days=7)).timestamp())
     url = HN_URL + "?" + urllib.parse.urlencode({
         "query": "arxiv.org", "restrictSearchableAttributes": "url", "tags": "story",
@@ -316,21 +319,23 @@ def fetch_hn(get, now):
     hits = data.get("hits") if isinstance(data, dict) else None
     if not isinstance(hits, list):
         raise ValueError("HN response must contain a hits array")
-    best = {}
+    papers, seen = {}, set()
     for hit in hits:
         if not isinstance(hit, dict):
             raise ValueError("invalid HN hit")
         key = _hn_key(hit.get("url"))
-        story, points, comments = hit.get("objectID"), hit.get("points"), hit.get("num_comments")
-        if key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story):
+        story = hit.get("objectID")
+        numbers = (hit.get("points"), hit.get("num_comments"), hit.get("created_at_i"))
+        if key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story) or story in seen:
             continue
-        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in (points, comments)):
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in numbers):
             continue
-        entry = {"id": story, "points": points, "comments": comments}
-        rank = (-points, -comments, int(story))
-        if key not in best or rank < best[key][0]:
-            best[key] = (rank, entry)
-    return {key: entry for key, (_, entry) in best.items()}
+        seen.add(story)
+        papers.setdefault(key, []).append(
+            {"id": story, "points": numbers[0], "comments": numbers[1], "created": numbers[2]})
+    for stories in papers.values():
+        stories.sort(key=lambda x: (-x["points"], -x["comments"], int(x["id"])))
+    return papers
 
 
 def daily(get, date):

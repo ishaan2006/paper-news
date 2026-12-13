@@ -95,5 +95,24 @@ class RankingTests(unittest.TestCase):
         self.assertIsNone(select([T - timedelta(hours=3, seconds=1)], T, 6)["T"])
 
 
+class WeightedScoreTests(unittest.TestCase):
+    def test_scale_is_p90_with_floor(self):
+        from scripts.ranking import scale
+        self.assertEqual(scale(range(1, 11), 1), 9)
+        self.assertEqual(scale([2, 7, 18, 20], 5), 20)
+        self.assertEqual(scale([1, 2], 20), 20)  # a quiet source cannot inflate a tiny gain
+        self.assertEqual(scale([], 5), 5)
+
+    def test_combine_is_unit_free_and_deterministic(self):
+        from scripts.ranking import combine
+        rows, scales = combine({"hf": {"a": 20, "b": 20}, "hn": {"b": 1, "c": 200}})
+        self.assertEqual(scales, {"hf": 20, "hn": 200})
+        self.assertEqual([r["id"] for r in rows], ["b", "a", "c"])  # cross-source agreement wins
+        self.assertEqual(rows[1]["score"], 1.0)  # top-10% HF mover = 1 unit
+        self.assertEqual(rows[2]["score"], 0.8)  # top-10% HN story = its weight
+        same = combine({"hf": {"x": 5, "y": 5}})[0]
+        self.assertEqual([r["id"] for r in same], ["x", "y"])  # ties fall back to ID
+
+
 if __name__ == "__main__":
     unittest.main()

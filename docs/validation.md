@@ -88,3 +88,11 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
 - Live build at about 07:50Z: exit 0, `--check` valid, 20 RSS calls (all quiet on Sunday), 2 Atom batches, 65 s. Hot `ok` 24 rows, 24h `ok` 100 rows, 58,274 B / 16,975 B gzip.
 - Upgrade build with `--prev https://ishaan2006.github.io/paper-news/data.json` (schema 1): logged the retired schema, started cold, exit 0, valid.
 - Volume check from Friday 11 Dec listings: `cs` had 830 new, 93 cross and 458 replacements (1,381 RSS items, under the 2,000-item guard). Estimate for a full weekday across all archives: about 2,000 to 2,500 New papers, roughly 0.8 MB raw and 0.3 MB gzip. That is within the 1 MiB gzip target, but it still needs measuring on the first weekday edition.
+
+## Weighted ranking (schema 4)
+
+2026-12-13. Hot and 24h are now sorted by a weighted multi-source score (HF 1.0, HN 0.8; dynamic p90 scales with floors HF 5, HN 20). The design is in the README, under "How ranking works".
+
+- Offline: 57/57 on Python 3.15 and 3.12. Contract fixture orders: Hot A, H, E, C, B; 24h A, B, H, E, C. Both match a hand calculation, and E ranks only through HN.
+- Live, cold from schema 3: exit 0, valid. Hot 27 rows (3 with HN gains), scales HF 5 (Sunday p90 below floor), HN 31. 24h 110 rows (10 with HN gains). 70,319 B / 19,214 B gzip.
+- Second live build from the first: exit 0, `history.hn` holds 2 readings.

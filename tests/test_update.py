@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_contract import (
-    ATOM, COMMITS, CS, EXPECTED, HF, HN, META, ML, NOW, RSS, SHA,
+    ATOM, COMMITS, CS, EXPECTED, HF, HN, HN_HITS, META, ML, NOW, RSS, SHA,
     fake_get,
 )
 
@@ -114,7 +114,9 @@ class UpdateIntegrationTests(unittest.TestCase):
                     return 200, {}, hot_feed.encode()
                 if url.startswith(RSS):
                     return 200, {}, quiet_feed.encode()
-                if url == META or url.startswith(HN + "?"):
+                if url.startswith(HN + "?"):
+                    return 200, {}, b'{"hits": []}'
+                if url == META:
                     return fake_get(url)
                 raise AssertionError(f"Unexpected GET {url}")
             return get
@@ -215,14 +217,16 @@ class UpdateIntegrationTests(unittest.TestCase):
         doc = _build(_build(), missing_upvotes, NOW + dt.timedelta(hours=1))
         for name in ("hot", "24h"):
             self.assertEqual(doc["views"][name]["status"], "carried")
-            self.assertNotIn(0, [row["total"] for row in doc["views"][name]["rows"]])
+            self.assertNotIn(0, [row["hf"]["total"] for row in doc["views"][name]["rows"] if row["hf"]])
 
     def test_new_is_not_pruned_by_counter_rank_or_missing_votes(self):
         doc = _build()
         self.assertEqual(doc["views"]["new"], EXPECTED["views"]["new"])
         self.assertIn("2612.00005", doc["papers"])
         self.assertIn("2612.00006", doc["papers"])
-        self.assertNotIn("2612.00005", [row["id"] for row in doc["views"]["hot"]["rows"]])
+        # E has no HF counter: it ranks only through its HN story, with no invented HF gain.
+        ranked_e = [row for row in doc["views"]["hot"]["rows"] if row["id"] == "2612.00005"]
+        self.assertEqual([(row["gains"], row["hf"]) for row in ranked_e], [({"hn": 25}, None)])
 
     def test_35_candidates_from_every_archive_all_rank(self):
         from test_contract import stamp
@@ -245,6 +249,8 @@ class UpdateIntegrationTests(unittest.TestCase):
                     '<pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate></channel></rss>')
 
         def get(url):
+            if url.startswith(HN + "?"):
+                return 200, {}, b'{"hits": []}'
             if url == COMMITS:
                 rows = [{"id": shas[h], "date": stamp(h), "title": "Upload data.json"}
                         for h in (0, 1, 6, 24, 26)]
@@ -346,9 +352,31 @@ class UpdateIntegrationTests(unittest.TestCase):
         first = _build()
         second = _build(first, _fail_prefixes(HN), NOW + dt.timedelta(hours=1))
         self.assertEqual(second["papers"]["2612.00001"]["hn"], first["papers"]["2612.00001"]["hn"])
+        self.assertEqual(second["history"]["hn"], first["history"]["hn"])
         cold = _build(get=_fail_prefixes(HN))
         self.assertTrue(all(p["hn"] is None for p in cold["papers"].values()))
-        self.assertEqual(cold["views"], EXPECTED["views"])
+        self.assertEqual(cold["history"]["hn"], [])
+        for name, order in (("hot", ["2612.00008", "2612.00001", "2612.00003", "2612.00002"]),
+                            ("24h", ["2612.00002", "2612.00008", "2612.00001", "2612.00003"])):
+            self.assertEqual([row["id"] for row in cold["views"][name]["rows"]], order)
+            self.assertEqual(set(cold["views"][name]["scales"]), {"hf"})
+
+    def test_hn_history_measures_points_gained_inside_the_window(self):
+        first = _build()
+        later = NOW + dt.timedelta(hours=6)
+        boosted = [dict(hit) for hit in HN_HITS]
+        for hit in boosted:
+            hit["points"] += 10 if hit["objectID"] == "9001" else 0
+        def get(url):
+            if url.startswith(HN + "?"):
+                return 200, {}, json.dumps({"hits": boosted}).encode()
+            return fake_get(url)
+        # Six hours on, the baseline reading is first's own reading: A gained exactly 10 HN points.
+        from scripts.update import _hn_gains, _hn_history
+        from scripts.sources import fetch_hn
+        stories = fetch_hn(get, later)
+        gains = _hn_gains(stories, _hn_history(first, later), later - dt.timedelta(hours=6))
+        self.assertEqual(gains, {"2612.00001": 10})
 
     def test_quiet_feeds_block_cold_start_unless_allowed(self):
         from scripts.update import build, validate

@@ -53,7 +53,19 @@ class ValidationTests(unittest.TestCase):
         mutations.append(doc)
 
         doc = copy.deepcopy(FIXTURE)
-        doc["views"]["hot"]["rows"][0]["total"] = doc["views"]["hot"]["rows"][0]["before"]
+        doc["views"]["hot"]["rows"][0]["hf"]["total"] = doc["views"]["hot"]["rows"][0]["hf"]["before"]
+        mutations.append(doc)
+
+        doc = copy.deepcopy(FIXTURE)
+        doc["views"]["hot"]["rows"][0]["score"] += 0.5  # score must be recomputable
+        mutations.append(doc)
+
+        doc = copy.deepcopy(FIXTURE)
+        doc["views"]["hot"]["rows"].reverse()  # order must follow score
+        mutations.append(doc)
+
+        doc = copy.deepcopy(FIXTURE)
+        doc["weights"]["hn"] = 5.0  # published weights must be the real ones
         mutations.append(doc)
 
         doc = copy.deepcopy(FIXTURE)
