@@ -327,13 +327,17 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
         self.assertNotIn("javascript:", logo_svg.lower())
         urls = re.findall(r"https?://[^\s\"'<>)]+", logo_svg, re.IGNORECASE)
         self.assertEqual(urls, ["http://www.w3.org/2000/svg"])
+        self.assertIn('<clipPath id="pn-disc"><circle', logo_svg)
+        self.assertNotIn("<path", logo_svg)
 
         html = INDEX_HTML.read_text(encoding="utf-8")
         brand_match = re.search(r'<a\b[^>]*\bid=["\']brand["\'][^>]*>([\s\S]*?)</a>', html, re.IGNORECASE)
         self.assertIsNotNone(brand_match, "Expected #brand link in site/index.html")
         brand_inner = brand_match.group(1)
         self.assertIn('<svg class="mark"', brand_inner)
-        for def_id in ("pn-sheet", "pn-bg", "pn-accent"):
+        self.assertIn('<clipPath id="pn-disc"><circle', brand_inner)
+        self.assertNotIn("<path", brand_inner)
+        for def_id in ("pn-disc", "pn-bg", "pn-accent"):
             self.assertIn(f'id="{def_id}"', brand_inner)
             self.assertIn(f"url(#{def_id})", brand_inner)
 
@@ -356,7 +360,8 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
         self.assertEqual(icon_root.attrib.get("viewBox"), "0 0 32 32")
         self.assertIn("<polyline", icon_svg)
         self.assertIn("<circle", icon_svg)
-        self.assertIn("fill='#ff6600'", icon_svg.replace('"', "'"))
+        self.assertIn("#ff6600", icon_svg.lower())
+        self.assertNotIn("<path", icon_svg)
         self.assertNotIn("<script", icon_svg.lower())
 
         node = shutil.which("node")
@@ -444,6 +449,362 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
   assert.strictEqual(btn.getAttribute('aria-pressed'), 'false');
   assert.ok(viewsNav.children.some(a => a.textContent === 'Saved (0)'), `${viewHash} immediate Saved (0)`);
 }
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_cs_and_tech_filter_row_and_subject_matching(self):
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        self.assertIn(".filter-row{", html)
+        self.assertIn(".subjects a{min-height:44px;display:inline-flex;align-items:center}", html)
+        self.assertIn(".subjects select{min-height:44px}", html)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { CS_TOPICS, SUBJECTS, FIELDS, inSubject, parseHash, "
+            "renderSubjects, active, setDoc: d => { doc = d; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema7_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+const makeEl = tag => {
+  const attrs = {};
+  const classes = new Set();
+  const node = {
+    tagName: tag,
+    className: '',
+    textContent: '',
+    href: '',
+    value: '',
+    selected: false,
+    children: [],
+    classList: {
+      add(c) { classes.add(c); },
+      contains(c) { return classes.has(c); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c); else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener() {},
+    append(...items) { node.children.push(...items); },
+    replaceChildren(...items) { node.children = [...items]; },
+    focus() {},
+  };
+  return node;
+};
+const elements = new Map([
+  ['#views', makeEl('nav')],
+  ['#subjects', makeEl('nav')],
+  ['#results', makeEl('ol')],
+  ['#controls', makeEl('div')],
+  ['#notice', makeEl('div')],
+  ['#intro', makeEl('p')],
+  ['#stamp', makeEl('span')],
+  ['#results-heading', makeEl('h1')],
+  ['#brand', makeEl('a')],
+]);
+globalThis.window = { scrollY: 0, innerHeight: 800, addEventListener() {} };
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  querySelector: sel => elements.get(sel) || makeEl('div'),
+  createElement: tag => makeEl(tag),
+  createTextNode: text => ({ textContent: String(text) }),
+  addEventListener() {},
+};
+globalThis.location = { hash: '#hot' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+ui.setDoc(fixture);
+
+assert.deepStrictEqual(ui.CS_TOPICS, [
+  ['CS', 'cs'],
+  ['AI', 'cs.AI'],
+  ['ML', 'cs.LG'],
+  ['Cyber', 'cs.CR'],
+  ['NLP', 'cs.CL'],
+  ['Vision', 'cs.CV'],
+  ['Robotics', 'cs.RO'],
+  ['Software', 'cs.SE'],
+  ['Systems', 'cs.DC'],
+  ['Agents', 'cs.MA'],
+  ['Graphics', 'cs.GR'],
+]);
+assert.deepStrictEqual(ui.SUBJECTS, [
+  ['Math', 'math'],
+  ['Stats', 'stat'],
+  ['Quantum', 'quant-ph'],
+  ['Astro', 'astro-ph'],
+  ['Bio', 'q-bio'],
+]);
+
+// inSubject matching for cs (any cs.*) and cs.CR (Cyber)
+assert.strictEqual(ui.inSubject({ subjects: ['cs'] }, 'cs'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.AI'] }, 'cs'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.LG'] }, 'cs'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.CR'] }, 'cs'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['math.OC', 'cs.RO'] }, 'cs'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['math.ST'] }, 'cs'), false);
+assert.strictEqual(ui.inSubject({ subjects: ['stat.ML'] }, 'cs'), false);
+
+assert.strictEqual(ui.inSubject({ subjects: ['cs.CR'] }, 'cs.CR'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.AI', 'cs.CR'] }, 'cs.CR'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.AI'] }, 'cs.CR'), false);
+assert.strictEqual(ui.inSubject({ subjects: ['cs'] }, 'cs.CR'), false);
+assert.strictEqual(ui.inSubject({ subjects: ['cs.LG'] }, 'cs.LG'), true);
+assert.strictEqual(ui.inSubject({ subjects: ['stat.ML'] }, 'cs.LG'), false);
+
+// parseHash for CS, ML, Cyber
+globalThis.location.hash = '#hot+cs';
+assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs', page: 1 });
+globalThis.location.hash = '#hot+cs.LG';
+assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.LG', page: 1 });
+globalThis.location.hash = '#hot+cs.CR';
+assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.CR', page: 1 });
+
+// renderSubjects produces 3 .filter-row rows with proper labels, links, select, and active states
+const subjectsNav = elements.get('#subjects');
+for (const [hash, expectedActiveLabel] of [
+  ['#hot', 'All'],
+  ['#hot+cs', 'CS'],
+  ['#hot+cs.LG', 'ML'],
+  ['#hot+cs.CR', 'Cyber'],
+]) {
+  globalThis.location.hash = hash;
+  ui.renderSubjects(ui.active());
+  assert.strictEqual(subjectsNav.children.length, 3);
+  assert.ok(subjectsNav.children.every(r => r.className === 'filter-row'));
+
+  const [fieldsRow, csRow, moreRow] = subjectsNav.children;
+  assert.strictEqual(fieldsRow.children[0].textContent, 'Fields:');
+  assert.deepStrictEqual(
+    fieldsRow.children.slice(1).map(a => a.textContent),
+    ['All', ...ui.FIELDS.map(f => f[0])]
+  );
+
+  assert.strictEqual(csRow.children[0].textContent, 'CS & Tech:');
+  assert.deepStrictEqual(
+    csRow.children.slice(1).map(a => [a.textContent, a.href]),
+    [
+      ['CS', '#hot+cs'],
+      ['AI', '#hot+cs.AI'],
+      ['ML', '#hot+cs.LG'],
+      ['Cyber', '#hot+cs.CR'],
+      ['NLP', '#hot+cs.CL'],
+      ['Vision', '#hot+cs.CV'],
+      ['Robotics', '#hot+cs.RO'],
+      ['Software', '#hot+cs.SE'],
+      ['Systems', '#hot+cs.DC'],
+      ['Agents', '#hot+cs.MA'],
+      ['Graphics', '#hot+cs.GR'],
+    ]
+  );
+
+  assert.strictEqual(moreRow.children[0].textContent, 'More:');
+  assert.deepStrictEqual(
+    moreRow.children.slice(1, 6).map(a => a.textContent),
+    ['Math', 'Stats', 'Quantum', 'Astro', 'Bio']
+  );
+  const selectLabel = moreRow.children[6];
+  assert.strictEqual(selectLabel.tagName, 'label');
+  assert.ok(selectLabel.children.some(c => c.tagName === 'select' && c.getAttribute('aria-label') === 'More subjects'));
+
+  const allLinks = [...fieldsRow.children, ...csRow.children, ...moreRow.children].filter(c => c.tagName === 'a');
+  const activeLinks = allLinks.filter(a => a.classList.contains('active'));
+  assert.strictEqual(activeLinks.length, 1);
+  assert.strictEqual(activeLinks[0].textContent, expectedActiveLabel);
+  assert.strictEqual(activeLinks[0].getAttribute('aria-current'), 'page');
+  for (const link of allLinks) {
+    if (link !== activeLinks[0]) {
+      assert.strictEqual(link.getAttribute('aria-current'), null);
+    }
+  }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_append_paper_links_separator(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { appendPaperLinks, paperRow, "
+            "setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema7_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+const makeEl = tag => {
+  const attrs = {};
+  const classes = new Set();
+  const node = {
+    tagName: tag,
+    className: '',
+    textContent: '',
+    href: '',
+    children: [],
+    get childNodes() { return node.children; },
+    get firstChild() { return node.children[0] || null; },
+    classList: {
+      add(c) { classes.add(c); },
+      contains(c) { return classes.has(c); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c); else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener() {},
+    append(...items) {
+      for (const item of items) {
+        node.children.push(typeof item === 'string' ? { textContent: item } : item);
+      }
+    },
+    replaceChildren(...items) { node.children = [...items]; },
+    focus() {},
+  };
+  return node;
+};
+const elements = new Map([
+  ['#views', makeEl('nav')],
+  ['#subjects', makeEl('nav')],
+  ['#results', makeEl('ol')],
+  ['#controls', makeEl('div')],
+  ['#notice', makeEl('div')],
+  ['#intro', makeEl('p')],
+  ['#stamp', makeEl('span')],
+  ['#results-heading', makeEl('h1')],
+  ['#brand', makeEl('a')],
+]);
+globalThis.window = { scrollY: 0, innerHeight: 800, addEventListener() {} };
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  querySelector: sel => elements.get(sel) || makeEl('div'),
+  createElement: tag => makeEl(tag),
+  createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  addEventListener() {},
+};
+globalThis.location = { hash: '#hot' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+ui.setDoc(fixture);
+ui.setSaved([]);
+
+const textOf = node => {
+  if (!node) return '';
+  if (node.children && node.children.length) return node.children.map(textOf).join('');
+  return node.textContent || '';
+};
+
+const arxivId = '2612.00001';
+const arxivPaper = fixture.papers[arxivId];
+
+// Prior stats node + PDF + source link
+const withPrior = makeEl('p');
+withPrior.append(document.createTextNode('78 total'));
+ui.appendPaperLinks(withPrior, arxivPaper, arxivId);
+assert.strictEqual(textOf(withPrior), '78 total · PDF · arXiv');
+
+// Prior stats node + page only (no PDF)
+const bioId = 'doi:10.1101/2026.12.13.very.long.doi.suffix.with.punctuation.v2';
+const withPriorPageOnly = makeEl('p');
+withPriorPageOnly.append(document.createTextNode('Announced 11 Dec 2026'));
+ui.appendPaperLinks(withPriorPageOnly, fixture.papers[bioId], bioId);
+assert.strictEqual(textOf(withPriorPageOnly), 'Announced 11 Dec 2026 · bioRxiv');
+
+// Prior stats node + PDF only (no page)
+const withPriorPdfOnly = makeEl('p');
+withPriorPdfOnly.append(document.createTextNode('78 total'));
+ui.appendPaperLinks(withPriorPdfOnly, { source: 'crossref', pdf: 'https://example.com/a.pdf', page: null }, 'doi:10.1234/x');
+assert.strictEqual(textOf(withPriorPdfOnly), '78 total · PDF');
+
+// Empty container should not start with a separator
+const emptyStats = makeEl('p');
+ui.appendPaperLinks(emptyStats, arxivPaper, arxivId);
+assert.strictEqual(textOf(emptyStats), 'PDF · arXiv');
+
+// End-to-end paperRow stats line in hot and new views
+const hotRow = fixture.views.hot.rows.find(r => r.id === arxivId);
+const hotLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '', page: 1 });
+const hotStats = hotLi.children[1].children.find(c => c.className === 'paper-stats');
+assert.ok(textOf(hotStats).includes('total · PDF · arXiv'), `Unexpected hot stats: ${textOf(hotStats)}`);
+
+const newLi = ui.paperRow(arxivId, { id: arxivId, date: '2026-12-11', kind: 'new' }, 'new', 1, { view: 'new', subject: '', page: 1 });
+const newStats = newLi.children[1].children.find(c => c.className === 'paper-stats');
+assert.ok(textOf(newStats).includes('Announced 11 Dec 2026 · PDF · arXiv'), `Unexpected new stats: ${textOf(newStats)}`);
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)

@@ -1,80 +1,80 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Paper News algorithmic logo">
   <defs>
-    <clipPath id="sheet"><path d="M 26.00,4.00 L 94.00,4.00 L 124.00,34.00 L 124.00,102.00 A 22.00,22.00 0 0 1 102.00,124.00 L 26.00,124.00 A 22.00,22.00 0 0 1 4.00,102.00 L 4.00,26.00 A 22.00,22.00 0 0 1 26.00,4.00 Z"/></clipPath>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <clipPath id="pn-disc"><circle cx="64.00" cy="64.00" r="60.00"/></clipPath>
+    <linearGradient id="pn-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#20201d"/>
       <stop offset="100%" stop-color="#11110f"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0" y1="1" x2="1" y2="0">
+    <linearGradient id="pn-accent" x1="0" y1="1" x2="1" y2="0">
       <stop offset="0%" stop-color="#ff6600"/>
       <stop offset="100%" stop-color="#ff944d"/>
     </linearGradient>
   </defs>
-  <path d="M 26.00,4.00 L 94.00,4.00 L 124.00,34.00 L 124.00,102.00 A 22.00,22.00 0 0 1 102.00,124.00 L 26.00,124.00 A 22.00,22.00 0 0 1 4.00,102.00 L 4.00,26.00 A 22.00,22.00 0 0 1 26.00,4.00 Z" fill="url(#bg)" stroke="#33332d" stroke-width="1.5"/>
-  <g clip-path="url(#sheet)">
-    <circle cx="58.0" cy="58.0" r="13.37" fill="none" stroke="#f6f6ef" stroke-opacity="0.08" stroke-width="1"/>
-    <circle cx="58.0" cy="58.0" r="21.63" fill="none" stroke="#f6f6ef" stroke-opacity="0.08" stroke-width="1"/>
-    <circle cx="58.0" cy="58.0" r="35.00" fill="none" stroke="#f6f6ef" stroke-opacity="0.14" stroke-width="1"/>
-    <circle cx="54.52" cy="61.19" r="1.56" fill="#f6f6ef" fill-opacity="0.60"/>
-    <circle cx="58.58" cy="51.35" r="1.55" fill="#f6f6ef" fill-opacity="0.59"/>
-    <circle cx="62.97" cy="64.49" r="2.97" fill="url(#accent)" fill-opacity="0.97"/>
-    <circle cx="48.71" cy="56.36" r="2.53" fill="#f6f6ef" fill-opacity="0.85"/>
-    <circle cx="66.90" cy="52.34" r="1.25" fill="#f6f6ef" fill-opacity="0.51"/>
-    <circle cx="55.00" cy="69.16" r="1.92" fill="url(#accent)" fill-opacity="0.69"/>
-    <circle cx="52.24" cy="46.92" r="3.08" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="70.54" cy="62.58" r="2.28" fill="#f6f6ef" fill-opacity="0.78"/>
-    <circle cx="44.91" cy="63.40" r="1.20" fill="url(#accent)" fill-opacity="0.50"/>
-    <circle cx="64.33" cy="44.48" r="2.09" fill="#f6f6ef" fill-opacity="0.74"/>
-    <circle cx="62.68" cy="72.94" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="43.86" cy="49.80" r="2.16" fill="url(#accent)" fill-opacity="0.75"/>
-    <circle cx="74.62" cy="54.35" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
-    <circle cx="47.84" cy="72.45" r="2.18" fill="#f6f6ef" fill-opacity="0.76"/>
-    <circle cx="55.65" cy="39.87" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="72.43" cy="70.17" r="2.10" fill="#f6f6ef" fill-opacity="0.74"/>
-    <circle cx="38.56" cy="58.80" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
-    <circle cx="72.19" cy="43.88" r="2.20" fill="url(#accent)" fill-opacity="0.76"/>
-    <circle cx="57.05" cy="78.55" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="44.48" cy="41.80" r="2.10" fill="#f6f6ef" fill-opacity="0.74"/>
-    <circle cx="79.43" cy="60.88" r="1.20" fill="url(#accent)" fill-opacity="0.50"/>
-    <circle cx="39.83" cy="70.64" r="2.19" fill="#f6f6ef" fill-opacity="0.76"/>
-    <circle cx="62.97" cy="35.92" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="69.49" cy="78.06" r="2.12" fill="url(#accent)" fill-opacity="0.74"/>
-    <circle cx="35.52" cy="50.83" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
-    <circle cx="79.85" cy="47.91" r="2.15" fill="#f6f6ef" fill-opacity="0.75"/>
-    <circle cx="48.53" cy="80.62" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="49.55" cy="34.50" r="2.17" fill="#f6f6ef" fill-opacity="0.76"/>
-    <circle cx="80.50" cy="69.82" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
-    <circle cx="33.00" cy="64.59" r="2.09" fill="url(#accent)" fill-opacity="0.73"/>
-    <circle cx="72.21" cy="35.90" r="3.10" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="62.52" cy="84.31" r="2.25" fill="#f6f6ef" fill-opacity="0.78"/>
-    <circle cx="36.57" cy="41.40" r="1.21" fill="url(#accent)" fill-opacity="0.50"/>
-    <circle cx="85.42" cy="55.73" r="2.01" fill="#f6f6ef" fill-opacity="0.71"/>
-    <circle cx="39.04" cy="78.50" r="3.09" fill="url(#accent)" fill-opacity="1.00"/>
-    <circle cx="58.14" cy="29.68" r="2.33" fill="url(#accent)" fill-opacity="0.80"/>
-    <circle cx="77.29" cy="79.26" r="1.22" fill="#f6f6ef" fill-opacity="0.51"/>
-    <circle cx="29.03" cy="55.32" r="1.92" fill="#f6f6ef" fill-opacity="0.69"/>
-    <circle cx="81.48" cy="40.18" r="3.07" fill="url(#accent)" fill-opacity="0.99"/>
-    <circle cx="52.66" cy="87.37" r="2.43" fill="#f6f6ef" fill-opacity="0.82"/>
-    <circle cx="41.91" cy="32.42" r="1.25" fill="#f6f6ef" fill-opacity="0.51"/>
-    <circle cx="87.50" cy="66.08" r="1.82" fill="url(#accent)" fill-opacity="0.66"/>
-    <circle cx="30.47" cy="72.13" r="3.03" fill="url(#accent)" fill-opacity="0.98"/>
-    <circle cx="68.88" cy="28.65" r="2.53" fill="#f6f6ef" fill-opacity="0.85"/>
-    <circle cx="69.94" cy="87.32" r="1.29" fill="url(#accent)" fill-opacity="0.52"/>
-    <circle cx="29.08" cy="44.29" r="1.71" fill="#f6f6ef" fill-opacity="0.64"/>
-    <circle cx="88.92" cy="48.47" r="2.98" fill="url(#accent)" fill-opacity="0.97"/>
-    <circle cx="41.47" cy="86.21" r="2.64" fill="url(#accent)" fill-opacity="0.88"/>
-    <circle cx="51.06" cy="25.70" r="1.35" fill="#f6f6ef" fill-opacity="0.54"/>
-    <circle cx="85.21" cy="77.33" r="1.61" fill="#f6f6ef" fill-opacity="0.61"/>
-    <circle cx="24.56" cy="62.17" r="2.91" fill="url(#accent)" fill-opacity="0.95"/>
-    <circle cx="80.06" cy="32.08" r="2.75" fill="url(#accent)" fill-opacity="0.91"/>
-    <circle cx="59.25" cy="92.33" r="1.43" fill="#f6f6ef" fill-opacity="0.56"/>
-    <circle cx="33.66" cy="33.30" r="1.50" fill="url(#accent)" fill-opacity="0.58"/>
-    <circle cx="92.95" cy="59.79" r="2.82" fill="url(#accent)" fill-opacity="0.93"/>
-    <polyline points="18.00,106.00 19.92,105.33 21.83,104.82 23.75,104.45 25.67,104.19 27.58,103.99 29.50,103.81 31.42,103.60 33.33,103.31 35.25,102.90 37.17,102.35 39.08,101.63 41.00,100.74 42.92,99.69 44.83,98.52 46.75,97.25 48.67,95.94 50.58,94.65 52.50,93.43 54.42,92.33 56.33,91.40 58.25,90.69 60.17,90.22 62.08,90.00 64.00,90.02 65.92,90.27 67.83,90.70 69.75,91.28 71.67,91.95 73.58,92.64 75.50,93.30 77.42,93.88 79.33,94.31 81.25,94.58 83.17,94.65 85.08,94.51 87.00,94.18 88.92,93.68 90.83,93.03 92.75,92.29 94.67,91.50 96.58,90.71 98.50,89.97 100.42,89.31 102.33,88.77 104.25,88.38 106.17,88.12 108.08,88.00 110.00,88.00" fill="none" stroke="#f6f6ef" stroke-opacity="0.45" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="18.00,106.00 19.92,105.48 21.83,105.09 23.75,104.77 25.67,104.48 27.58,104.17 29.50,103.80 31.42,103.32 33.33,102.72 35.25,101.96 37.17,101.06 39.08,100.02 41.00,98.86 42.92,97.63 44.83,96.37 46.75,95.14 48.67,93.99 50.58,92.97 52.50,92.13 54.42,91.51 56.33,91.13 58.25,91.00 60.17,91.10 62.08,91.42 64.00,91.91 65.92,92.54 67.83,93.23 69.75,93.94 71.67,94.60 73.58,95.15 75.50,95.55 77.42,95.76 79.33,95.76 81.25,95.54 83.17,95.12 85.08,94.52 87.00,93.77 88.92,92.93 90.83,92.03 92.75,91.14 94.67,90.29 96.58,89.54 98.50,88.92 100.42,88.44 102.33,88.11 104.25,87.93 106.17,87.87 108.08,87.91 110.00,88.00" fill="none" stroke="#f6f6ef" stroke-opacity="0.59" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="18.00,106.00 19.92,105.57 21.83,105.18 23.75,104.79 25.67,104.36 27.58,103.84 29.50,103.21 31.42,102.44 33.33,101.54 35.25,100.52 37.17,99.40 39.08,98.22 41.00,97.02 42.92,95.86 44.83,94.78 46.75,93.85 48.67,93.09 50.58,92.55 52.50,92.25 54.42,92.18 56.33,92.35 58.25,92.72 60.17,93.25 62.08,93.89 64.00,94.59 65.92,95.28 67.83,95.90 69.75,96.40 71.67,96.73 73.58,96.86 75.50,96.77 77.42,96.46 79.33,95.93 81.25,95.22 83.17,94.36 85.08,93.40 87.00,92.39 88.92,91.40 90.83,90.46 92.75,89.62 94.67,88.92 96.58,88.38 98.50,88.00 100.42,87.78 102.33,87.70 104.25,87.72 106.17,87.81 108.08,87.91 110.00,88.00" fill="none" stroke="#f6f6ef" stroke-opacity="0.73" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="18.00,106.00 19.92,105.55 21.83,105.07 23.75,104.52 25.67,103.88 27.58,103.12 29.50,102.24 31.42,101.25 33.33,100.17 35.25,99.04 37.17,97.91 39.08,96.81 41.00,95.81 42.92,94.95 44.83,94.27 46.75,93.79 48.67,93.55 50.58,93.53 52.50,93.73 54.42,94.12 56.33,94.66 58.25,95.29 60.17,95.96 62.08,96.60 64.00,97.16 65.92,97.59 67.83,97.83 69.75,97.86 71.67,97.66 73.58,97.23 75.50,96.58 77.42,95.75 79.33,94.77 81.25,93.71 83.17,92.60 85.08,91.51 87.00,90.49 88.92,89.59 90.83,88.83 92.75,88.25 94.67,87.84 96.58,87.61 98.50,87.52 100.42,87.56 102.33,87.67 104.25,87.81 106.17,87.94 108.08,88.02 110.00,88.00" fill="none" stroke="#ff6600" stroke-opacity="0.86" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="18.00,106.00 19.92,105.44 21.83,104.79 23.75,104.05 25.67,103.19 27.58,102.24 29.50,101.21 31.42,100.13 33.33,99.05 35.25,98.02 37.17,97.07 39.08,96.27 41.00,95.64 42.92,95.21 44.83,95.00 46.75,95.00 48.67,95.21 50.58,95.59 52.50,96.10 54.42,96.69 56.33,97.30 58.25,97.88 60.17,98.35 62.08,98.67 64.00,98.80 65.92,98.72 67.83,98.39 69.75,97.84 71.67,97.07 73.58,96.12 75.50,95.03 77.42,93.86 79.33,92.67 81.25,91.50 83.17,90.42 85.08,89.47 87.00,88.69 88.92,88.09 90.83,87.68 92.75,87.46 94.67,87.40 96.58,87.48 98.50,87.63 100.42,87.84 102.33,88.03 104.25,88.18 106.17,88.24 108.08,88.18 110.00,88.00" fill="none" stroke="#ff6600" stroke-opacity="1.00" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64.00" cy="64.00" r="60.00" fill="url(#pn-bg)" stroke="#33332d" stroke-opacity="1" stroke-width="1.5"/>
+  <g clip-path="url(#pn-disc)">
+    <circle cx="64.0" cy="59.0" r="13.75" fill="none" stroke="#f6f6ef" stroke-opacity="0.08" stroke-width="1"/>
+    <circle cx="64.0" cy="59.0" r="22.25" fill="none" stroke="#f6f6ef" stroke-opacity="0.08" stroke-width="1"/>
+    <circle cx="64.0" cy="59.0" r="36.00" fill="none" stroke="#f6f6ef" stroke-opacity="0.14" stroke-width="1"/>
+    <circle cx="60.42" cy="62.28" r="1.55" fill="#f6f6ef" fill-opacity="0.59"/>
+    <circle cx="64.60" cy="52.16" r="1.58" fill="#f6f6ef" fill-opacity="0.60"/>
+    <circle cx="69.12" cy="65.67" r="2.99" fill="url(#pn-accent)" fill-opacity="0.97"/>
+    <circle cx="54.44" cy="57.31" r="2.49" fill="#f6f6ef" fill-opacity="0.84"/>
+    <circle cx="73.16" cy="53.17" r="1.23" fill="#f6f6ef" fill-opacity="0.51"/>
+    <circle cx="60.91" cy="70.48" r="1.97" fill="url(#pn-accent)" fill-opacity="0.70"/>
+    <circle cx="58.08" cy="47.60" r="3.09" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="76.90" cy="63.71" r="2.22" fill="#f6f6ef" fill-opacity="0.77"/>
+    <circle cx="50.54" cy="64.56" r="1.20" fill="url(#pn-accent)" fill-opacity="0.50"/>
+    <circle cx="70.51" cy="45.10" r="2.16" fill="#f6f6ef" fill-opacity="0.75"/>
+    <circle cx="68.82" cy="74.36" r="3.10" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="49.45" cy="50.57" r="2.08" fill="url(#pn-accent)" fill-opacity="0.73"/>
+    <circle cx="81.09" cy="55.24" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="53.55" cy="73.86" r="2.25" fill="#f6f6ef" fill-opacity="0.78"/>
+    <circle cx="61.58" cy="40.36" r="3.09" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="78.85" cy="71.51" r="2.02" fill="#f6f6ef" fill-opacity="0.72"/>
+    <circle cx="44.00" cy="59.83" r="1.21" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="78.60" cy="44.47" r="2.29" fill="url(#pn-accent)" fill-opacity="0.79"/>
+    <circle cx="63.02" cy="80.14" r="3.09" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="50.09" cy="42.33" r="2.01" fill="#f6f6ef" fill-opacity="0.71"/>
+    <circle cx="86.05" cy="61.97" r="1.21" fill="url(#pn-accent)" fill-opacity="0.50"/>
+    <circle cx="45.31" cy="72.00" r="2.29" fill="#f6f6ef" fill-opacity="0.79"/>
+    <circle cx="69.11" cy="36.29" r="3.09" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="75.82" cy="79.63" r="2.02" fill="url(#pn-accent)" fill-opacity="0.72"/>
+    <circle cx="40.88" cy="51.62" r="1.21" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="86.47" cy="48.62" r="2.26" fill="#f6f6ef" fill-opacity="0.78"/>
+    <circle cx="54.26" cy="82.27" r="3.10" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="55.31" cy="34.83" r="2.07" fill="#f6f6ef" fill-opacity="0.73"/>
+    <circle cx="87.14" cy="71.16" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="38.29" cy="65.78" r="2.20" fill="url(#pn-accent)" fill-opacity="0.76"/>
+    <circle cx="78.62" cy="36.27" r="3.10" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="68.65" cy="86.06" r="2.13" fill="#f6f6ef" fill-opacity="0.74"/>
+    <circle cx="41.95" cy="41.93" r="1.20" fill="url(#pn-accent)" fill-opacity="0.50"/>
+    <circle cx="92.21" cy="56.66" r="2.13" fill="#f6f6ef" fill-opacity="0.75"/>
+    <circle cx="44.50" cy="80.08" r="3.10" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="64.14" cy="29.87" r="2.21" fill="url(#pn-accent)" fill-opacity="0.77"/>
+    <circle cx="83.84" cy="80.87" r="1.20" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="34.20" cy="56.24" r="2.05" fill="#f6f6ef" fill-opacity="0.72"/>
+    <circle cx="88.15" cy="40.67" r="3.09" fill="url(#pn-accent)" fill-opacity="1.00"/>
+    <circle cx="58.51" cy="89.21" r="2.30" fill="#f6f6ef" fill-opacity="0.79"/>
+    <circle cx="47.45" cy="32.69" r="1.22" fill="#f6f6ef" fill-opacity="0.50"/>
+    <circle cx="94.34" cy="67.32" r="1.95" fill="url(#pn-accent)" fill-opacity="0.70"/>
+    <circle cx="35.68" cy="73.53" r="3.07" fill="url(#pn-accent)" fill-opacity="0.99"/>
+    <circle cx="75.19" cy="28.81" r="2.40" fill="#f6f6ef" fill-opacity="0.82"/>
+    <circle cx="76.28" cy="89.16" r="1.24" fill="url(#pn-accent)" fill-opacity="0.51"/>
+    <circle cx="34.25" cy="44.90" r="1.84" fill="#f6f6ef" fill-opacity="0.67"/>
+    <circle cx="95.80" cy="49.20" r="3.04" fill="url(#pn-accent)" fill-opacity="0.98"/>
+    <circle cx="47.00" cy="88.02" r="2.51" fill="url(#pn-accent)" fill-opacity="0.85"/>
+    <circle cx="56.87" cy="25.78" r="1.28" fill="#f6f6ef" fill-opacity="0.52"/>
+    <circle cx="91.98" cy="78.88" r="1.73" fill="#f6f6ef" fill-opacity="0.64"/>
+    <circle cx="29.60" cy="63.29" r="2.99" fill="url(#pn-accent)" fill-opacity="0.97"/>
+    <circle cx="86.69" cy="32.34" r="2.62" fill="url(#pn-accent)" fill-opacity="0.87"/>
+    <circle cx="65.29" cy="94.32" r="1.34" fill="#f6f6ef" fill-opacity="0.54"/>
+    <circle cx="38.96" cy="33.59" r="1.62" fill="url(#pn-accent)" fill-opacity="0.61"/>
+    <circle cx="99.95" cy="60.84" r="2.92" fill="url(#pn-accent)" fill-opacity="0.95"/>
+    <polyline points="17.20,101.20 19.15,100.54 21.10,100.05 23.05,99.68 25.00,99.43 26.95,99.23 28.90,99.05 30.85,98.84 32.80,98.55 34.75,98.15 36.70,97.61 38.65,96.92 40.60,96.06 42.55,95.05 44.50,93.92 46.45,92.70 48.40,91.44 50.35,90.20 52.30,89.02 54.25,87.96 56.20,87.07 58.15,86.38 60.10,85.92 62.05,85.71 64.00,85.72 65.95,85.95 67.90,86.37 69.85,86.92 71.80,87.55 73.75,88.21 75.70,88.84 77.65,89.39 79.60,89.80 81.55,90.05 83.50,90.12 85.45,89.98 87.40,89.66 89.35,89.18 91.30,88.55 93.25,87.84 95.20,87.08 97.15,86.32 99.10,85.60 101.05,84.97 103.00,84.45 104.95,84.07 106.90,83.82 108.85,83.71 110.80,83.70" fill="none" stroke="#f6f6ef" stroke-opacity="0.48" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="17.20,101.20 19.15,100.69 21.10,100.30 23.05,99.99 25.00,99.70 26.95,99.40 28.90,99.03 30.85,98.57 32.80,97.98 34.75,97.26 36.70,96.38 38.65,95.37 40.60,94.26 42.55,93.07 44.50,91.86 46.45,90.68 48.40,89.57 50.35,88.59 52.30,87.78 54.25,87.18 56.20,86.81 58.15,86.67 60.10,86.77 62.05,87.07 64.00,87.54 65.95,88.13 67.90,88.79 69.85,89.47 71.80,90.09 73.75,90.62 75.70,90.99 77.65,91.19 79.60,91.19 81.55,90.98 83.50,90.57 85.45,89.99 87.40,89.27 89.35,88.46 91.30,87.59 93.25,86.73 95.20,85.92 97.15,85.20 99.10,84.60 101.05,84.14 103.00,83.82 104.95,83.64 106.90,83.58 108.85,83.62 110.80,83.70" fill="none" stroke="#f6f6ef" stroke-opacity="0.61" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="17.20,101.20 19.15,100.77 21.10,100.40 23.05,100.02 25.00,99.59 26.95,99.09 28.90,98.47 30.85,97.73 32.80,96.86 34.75,95.87 36.70,94.79 38.65,93.65 40.60,92.49 42.55,91.37 44.50,90.34 46.45,89.44 48.40,88.71 50.35,88.19 52.30,87.89 54.25,87.82 56.20,87.97 58.15,88.32 60.10,88.82 62.05,89.44 64.00,90.10 65.95,90.76 67.90,91.35 69.85,91.82 71.80,92.14 73.75,92.26 75.70,92.17 77.65,91.86 79.60,91.35 81.55,90.67 83.50,89.84 85.45,88.92 87.40,87.95 89.35,86.99 91.30,86.09 93.25,85.28 95.20,84.61 97.15,84.09 99.10,83.72 101.05,83.51 103.00,83.42 104.95,83.44 106.90,83.52 108.85,83.62 110.80,83.70" fill="none" stroke="#f6f6ef" stroke-opacity="0.74" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="17.20,101.20 19.15,100.76 21.10,100.29 23.05,99.76 25.00,99.13 26.95,98.39 28.90,97.54 30.85,96.58 32.80,95.54 34.75,94.46 36.70,93.36 38.65,92.31 40.60,91.34 42.55,90.51 44.50,89.85 46.45,89.39 48.40,89.15 50.35,89.12 52.30,89.31 54.25,89.68 56.20,90.19 58.15,90.79 60.10,91.42 62.05,92.04 64.00,92.57 65.95,92.97 67.90,93.20 69.85,93.22 71.80,93.02 73.75,92.61 75.70,91.98 77.65,91.18 79.60,90.25 81.55,89.22 83.50,88.15 85.45,87.11 87.40,86.13 89.35,85.26 91.30,84.53 93.25,83.97 95.20,83.58 97.15,83.35 99.10,83.26 101.05,83.29 103.00,83.39 104.95,83.53 106.90,83.65 108.85,83.72 110.80,83.70" fill="none" stroke="#ff6600" stroke-opacity="0.87" stroke-width="1.10" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="17.20,101.20 19.15,100.65 21.10,100.02 23.05,99.30 25.00,98.47 26.95,97.55 28.90,96.55 30.85,95.51 32.80,94.47 34.75,93.47 36.70,92.56 38.65,91.78 40.60,91.17 42.55,90.75 44.50,90.54 46.45,90.54 48.40,90.74 50.35,91.10 52.30,91.58 54.25,92.14 56.20,92.72 58.15,93.27 60.10,93.71 62.05,94.02 64.00,94.14 65.95,94.05 67.90,93.74 69.85,93.20 71.80,92.46 73.75,91.55 75.70,90.50 77.65,89.38 79.60,88.23 81.55,87.11 83.50,86.07 85.45,85.15 87.40,84.40 89.35,83.82 91.30,83.43 93.25,83.21 95.20,83.15 97.15,83.22 99.10,83.37 101.05,83.56 103.00,83.74 104.95,83.88 106.90,83.93 108.85,83.88 110.80,83.70" fill="none" stroke="#ff6600" stroke-opacity="1.00" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <path d="M 94.00,4.00 L 124.00,34.00 L 100.00,34.00 Q 94.00,34.00 94.00,28.00 Z" fill="url(#accent)"/>
+  <circle cx="64.00" cy="64.00" r="58.50" fill="none" stroke="#ff6600" stroke-opacity="0.35" stroke-width="1"/>
 </svg>

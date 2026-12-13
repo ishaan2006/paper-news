@@ -13,6 +13,7 @@
 
 <h4>
   <a href="https://ishaan2006.github.io/paper-news/">Live Site</a> ·
+  <a href="#preview">Preview</a> ·
   <a href="#views--field-filters">Views</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#how-ranking-works">Scoring</a> ·
@@ -33,6 +34,25 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 
 ---
 
+## Preview
+
+<table>
+  <tr>
+    <td width="68%" valign="top">
+      <img src="docs/assets/preview-desktop.png" alt="Paper News desktop 24h view showing circular logo, Fields and CS &amp; Tech filter bars, and Semantic Scholar TLDRs" width="100%">
+    </td>
+    <td width="32%" valign="top">
+      <img src="docs/assets/preview-mobile.png" alt="Paper News mobile Hot view at 390px width" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><strong>Desktop (1280px)</strong> · 24h view, field &amp; CS/ML/Cyber bars, TLDRs</sub></td>
+    <td align="center"><sub><strong>Mobile (390px)</strong> · Responsive zero-overflow layout</sub></td>
+  </tr>
+</table>
+
+---
+
 ## Views & Field Filters
 
 | View | What it shows | Order |
@@ -42,7 +62,9 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv and medRxiv | Date descending, deterministic shuffle within a date |
 | **Saved** | Browser-local bookmarks with full offline metadata & link snapshots | Last saved first |
 
-**Broad field filters** (`Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, `Engineering`) span all four views alongside legacy arXiv subject filters (`cs.LG`, `math`, etc.) and namespaced server categories.
+- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all four views.
+- **CS & Tech:** `CS` (`cs.*`), `AI` (`cs.AI`), `ML` (`cs.LG`), `Cyber` (`cs.CR`), `NLP` (`cs.CL`), `Vision` (`cs.CV`), `Robotics` (`cs.RO`), `Software` (`cs.SE`), `Systems` (`cs.DC`), `Agents` (`cs.MA`), and `Graphics` (`cs.GR`).
+- **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
 
 > [!NOTE]
 > Signals measure activity on Hugging Face, Hacker News, and Bluesky—they say nothing about scientific quality, acceptance, or peer review.
@@ -104,6 +126,10 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 | **`hf`** | Net HF Daily Papers votes gained | `1.0` | `5` |
 | **`hn`** | Net HN points gained by stories linking to the paper | `0.8` | `20` |
 | **`bsky`** | Net Bluesky likes + reposts + quotes gained by posts linking to the paper | `0.5` | `10` |
+
+<p align="center">
+  <img src="docs/assets/scoring-curve.svg" alt="Weighted log1p attention score curves for Hugging Face, Hacker News, and Bluesky" width="760">
+</p>
 
 - **Log-scaled & multi-source:** A single viral spike cannot swamp everything, and papers rising across multiple communities outrank single-source spikes.
 - **Self-verifying:** Every ranked row publishes its raw `gains`, and each view publishes its `scales`, so `--check` recomputes and verifies every score.
