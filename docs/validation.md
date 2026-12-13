@@ -12,7 +12,7 @@ Recorded 13 December 2026 (UTC), local machine, macOS 26 (Darwin 25.5.0). Eviden
 | UI | **PASS except one BLOCKED item** | Section 9.2 cases 1–5 and 7 pass, case 6 passes except true browser zoom at 200%. Orca Chromium 156 (Electron 45.6.1) at 1440×900, 390×844, 320×640. `.work/browser/report.md` and screenshots |
 | Operations | **BLOCKED** | No hosted runner: no Git remote exists and creating one needs owner authorization. 48-hour shadow observation not started. See "Outstanding" |
 | Payload | **PASS** | Live local artifact 2026-12-13T06:56Z: 56,691 bytes, 16,864 bytes gzip (target ≤1 MiB gzip) |
-| Publication | **NOT STARTED** | Ticket 08 not authorized. `PAPER_NEWS_PUBLISH` unset, no remote, no deployment |
+| Publication | **PASS (first release)** | Owner-authorized 2026-12-13. https://ishaan2006.github.io/paper-news/ from commit a65ce57, run 49081303814 (test + refresh success). Verified 07:21Z: page 200, data.json generated 2026-12-13T07:21:08Z, Hot/24h ok as of 06:50:42Z, New quiet. Subsequent scheduled refresh still to confirm |
 
 ## Probe (section 8.1)
 
@@ -79,4 +79,4 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
    Record both exit codes, the second build's statuses and both sizes here. Target ≤1 MiB gzip.
 2. **True 200% zoom.** In any desktop browser, open the preview at 1440 px wide, press Cmd/Ctrl + `=` until 200%, check every view for horizontal scroll and readable text.
 3. **48-hour shadow observation.** Needs a GitHub repository (owner authorization). Push with `PAPER_NEWS_PUBLISH` unset, let the hourly workflow run 48 hours over two announcement days, then record the share of comparable slots with valid readings (target ≥90%), unhandled exceptions (0) and timestamp advancement.
-4. **Publication.** Ticket 08, owner authorization only. See README "Release".
+4. **Scheduled refresh after release.** Confirm the next hourly run reads the public data.json via `--prev`, deploys, and that New fills after Monday's announcement.
