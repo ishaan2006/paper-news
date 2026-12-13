@@ -691,7 +691,7 @@ for (const [hash, expectedActiveLabel] of [
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { appendPaperLinks, paperRow, mathText, "
+            "globalThis.__ui = { appendPaperLinks, paperRow, mathText, feedStamp, "
             "setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -811,7 +811,7 @@ assert.strictEqual(textOf(emptyStats), 'PDF · arXiv');
 const hotRow = fixture.views.hot.rows.find(r => r.id === arxivId);
 const hotLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '', page: 1 });
 const hotStats = hotLi.children[1].children.find(c => c.className === 'paper-stats');
-assert.ok(textOf(hotStats).includes('total · PDF · arXiv'), `Unexpected hot stats: ${textOf(hotStats)}`);
+assert.ok(textOf(hotStats).includes('in 6h · 41 total · +42 HN pts · PDF · arXiv'), `Unexpected hot stats: ${textOf(hotStats)}`);
 
 // Inline TeX titles render as text plus sup/sub elements, never raw markup
 const tex = t => ui.mathText(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
@@ -825,6 +825,19 @@ assert.strictEqual(tex('<b>plain</b>'), '<b>plain</b>');
 const newLi = ui.paperRow(arxivId, { id: arxivId, date: '2026-12-11', kind: 'new' }, 'new', 1, { view: 'new', subject: '', page: 1 });
 const newStats = newLi.children[1].children.find(c => c.className === 'paper-stats');
 assert.ok(textOf(newStats).includes('Announced 11 Dec 2026 · PDF · arXiv'), `Unexpected new stats: ${textOf(newStats)}`);
+
+// New-view header: concise dates, problems flagged, details in the tooltip
+const [stampShort, stampFull] = ui.feedStamp({
+  cs: { status: 'ok', date: '2026-12-12' },
+  biorxiv: { status: 'ok', date: '2026-12-13', checked_at: '2026-12-13T23:44:00Z' },
+  europepmc: { status: 'quiet', date: null },
+  osf: { status: 'carried', date: '2026-12-11' },
+  pubmed: { status: 'unavailable', date: null },
+});
+assert.strictEqual(stampShort.replace(/\u00a0/g, '~'), 'Latest: arXiv~12~Dec · bioRxiv~13~Dec · OSF~11~Dec (carried) · PubMed (unavailable)');
+assert.ok(stampFull.includes('bioRxiv ok · 13 Dec 2026 · checked 13 Dec 2026, 23:44 UTC'), stampFull);
+assert.ok(stampFull.includes('Europe PMC quiet · no edition'), stampFull);
+assert.strictEqual(ui.feedStamp({ cs: { status: 'quiet', date: null } })[0], 'No announcement yet');
 
 // Author math renders, and truncation never splits a $...$ span into raw TeX
 const prefix = 'X'.repeat(110) + ', The ';
