@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "generated_at": "2026-12-11T16:17:00Z",
   "source": "archive",
   "hot_hours": 6,
@@ -15,7 +15,12 @@
       "version": 1,
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": "https://github.com/example/index"
+      "code": "https://github.com/example/index",
+      "hn": {
+        "id": "9001",
+        "points": 42,
+        "comments": 17
+      }
     },
     "2612.00002": {
       "title": "Earlier Peak",
@@ -26,7 +31,12 @@
       "version": 2,
       "submitted_at": "2026-12-03T12:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": null
+      "code": null,
+      "hn": {
+        "id": "9003",
+        "points": 3,
+        "comments": 1
+      }
     },
     "2612.00003": {
       "title": "Newly Tracked",
@@ -37,7 +47,8 @@
       "version": 1,
       "submitted_at": "2026-12-04T09:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": null
+      "code": null,
+      "hn": null
     },
     "2612.00005": {
       "title": "Untallied <paper>",
@@ -48,7 +59,8 @@
       "version": 1,
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": null
+      "code": null,
+      "hn": null
     },
     "2612.00006": {
       "title": "Across Fields",
@@ -59,7 +71,8 @@
       "version": 1,
       "submitted_at": null,
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": null
+      "code": null,
+      "hn": null
     },
     "2612.00008": {
       "title": "Beyond CS",
@@ -70,7 +83,8 @@
       "version": 1,
       "submitted_at": "2026-12-04T09:00:00Z",
       "checked_at": "2026-12-11T16:17:00Z",
-      "code": null
+      "code": null,
+      "hn": null
     }
   },
   "views": {

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_contract import (
-    ATOM, COMMITS, CS, EXPECTED, HF, META, ML, NOW, RSS, SHA,
+    ATOM, COMMITS, CS, EXPECTED, HF, HN, META, ML, NOW, RSS, SHA,
     fake_get,
 )
 
@@ -114,7 +114,7 @@ class UpdateIntegrationTests(unittest.TestCase):
                     return 200, {}, hot_feed.encode()
                 if url.startswith(RSS):
                     return 200, {}, quiet_feed.encode()
-                if url == META:
+                if url == META or url.startswith(HN + "?"):
                     return fake_get(url)
                 raise AssertionError(f"Unexpected GET {url}")
             return get
@@ -335,11 +335,20 @@ class UpdateIntegrationTests(unittest.TestCase):
 
     def test_retired_schema_1_previous_starts_cold(self):
         from scripts.update import _read_previous
-        legacy = dict(copy.deepcopy(EXPECTED), schema=1)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "data.json"
-            path.write_text(json.dumps(legacy))
-            self.assertIsNone(_read_previous(path, fake_get, NOW))
+        for schema in (1, 2):
+            legacy = dict(copy.deepcopy(EXPECTED), schema=schema)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "data.json"
+                path.write_text(json.dumps(legacy))
+                self.assertIsNone(_read_previous(path, fake_get, NOW))
+
+    def test_hn_failure_keeps_prior_discussion_and_never_blocks(self):
+        first = _build()
+        second = _build(first, _fail_prefixes(HN), NOW + dt.timedelta(hours=1))
+        self.assertEqual(second["papers"]["2612.00001"]["hn"], first["papers"]["2612.00001"]["hn"])
+        cold = _build(get=_fail_prefixes(HN))
+        self.assertTrue(all(p["hn"] is None for p in cold["papers"].values()))
+        self.assertEqual(cold["views"], EXPECTED["views"])
 
     def test_quiet_feeds_block_cold_start_unless_allowed(self):
         from scripts.update import build, validate

@@ -63,6 +63,7 @@ Replay pins every input by commit and SHA-256, caches each snapshot once and rep
 | `rss.arxiv.org/rss/{archive}` for all 20 archives (`ARCHIVES` in `scripts/arxiv.py`) | New announcements and fresh metadata. One feed per archive, because combined feeds stop at 2000 items. |
 | `export.arxiv.org/api/query` | Metadata for movers not in the current RSS editions, batches of 50 |
 | [hysts-bot-data/daily-papers](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional GitHub code links, at most once per UTC day |
+| [HN Algolia search](https://hn.algolia.com/api) | Optional. One call per build for Hacker News stories linking to arXiv in the last 7 days; shown as an "HN" link on matching papers, never used for ranking. |
 | `huggingface.co/api/daily_papers` | Probe comparison only |
 
 Per hourly build, including retries: 30 Hub requests, 60 arXiv requests (20 RSS feeds plus up to 25 Atom batches and retries), 20 minutes. All arXiv requests are serialized at least 3 seconds apart, per the [arXiv API terms](https://info.arxiv.org/help/api/tou.html). Retries cover timeouts, connection errors, 408, 429 and 5xx, at most two extra attempts, honoring Retry-After.

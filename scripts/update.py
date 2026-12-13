@@ -200,6 +200,8 @@ def _source_class(url):
         return "code"
     if "/api/query" in path:
         return "atom"
+    if parts.hostname == "hn.algolia.com":
+        return "hn"
     return "other"
 
 
@@ -426,7 +428,17 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
             prior = old.get("papers", {}).get(key, {}) if old else {}
             paper["code"] = sources.safe_code(prior.get("code"))
 
-    doc = {"schema": 2, "generated_at": _stamp(now), "source": "archive",
+    # HN discussion is optional and display-only; it never adds rows or changes ranking.
+    try:
+        hn = sources.fetch_hn(get, now)
+        for key, paper in papers.items():
+            paper["hn"] = hn.get(key)
+    except (OSError, ValueError) as exc:
+        LOG.warning("optional HN lookup failed: %s", exc)
+        for key, paper in papers.items():
+            paper["hn"] = (old.get("papers", {}).get(key, {}) if old else {}).get("hn")
+
+    doc = {"schema": 3, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
            "papers": papers,
            "views": {"hot": views["hot"], "24h": views["24h"],
@@ -475,9 +487,9 @@ def _read_previous(path, get, now):
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid previous artifact") from exc
-    if isinstance(value, dict) and value.get("schema") == 1:
-        # schema 1 tracked only cs and stat.ML; rebuild from sources instead of carrying it
-        LOG.warning("previous artifact uses retired schema 1; starting cold")
+    if isinstance(value, dict) and value.get("schema") in (1, 2):
+        # older schemas lack all-archive feeds (1) or HN fields (2); rebuild instead of carrying
+        LOG.warning("previous artifact uses retired schema %s; starting cold", value["schema"])
         return None
     validate(value)
     if _parse_stamp(value["generated_at"]) > now:

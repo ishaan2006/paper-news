@@ -43,3 +43,36 @@ These are different listing dates, compared at the same stage of each paper’s 
 - For a later CS coverage experiment, sample [Hacker News story search](https://hn.algolia.com/api) for two weeks, validate direct arXiv URLs and count incremental papers by subject. Only propose a separate discussion feed after reporting the overlap. Combining HN points and HF votes would obscure the units.
 
 Reviewed public documentation, source excerpts, dataset previews and an HF API response. The environment could not fetch pinned historical files or the production RSS feeds directly. No results from a historical replay, real deployment or load test are claimed.
+
+## Additional data sources (checked 2026-12-13)
+
+Question: which sources beyond HF Daily Papers and arXiv are worth adding? Each candidate below was checked against its documentation and, where marked, called live on 2026-12-13. Principle: keep units separate. A discussion signal is shown beside a paper and never mixed into the vote score.
+
+| Rank | Source | Signal | Access | Measured or documented | Verdict |
+|---|---|---|---|---|---|
+| 1 | [Hacker News Algolia API](https://hn.algolia.com/api) | Points and comments on stories linking to arXiv | Free, no key, about 10,000 requests/hour per IP | Live: 75 arXiv stories in 7 days, 4 with ≥20 points (top: 223, 195, 179). One `search_by_date` call with `numericFilters=created_at_i>…` covers a week. | **Adopted.** Shown as an "HN" link on matching papers. |
+| 2 | Bluesky `app.bsky.feed.searchPosts` with `q=domain:arxiv.org` | Share counts, likes, reposts | Free without auth on `api.bsky.app` only; `public.api.bsky.app` returned 403 | Live: 100 posts in about 17 h on a Saturday, 262 likes in total. Paged with a cursor. | Next candidate. The volume is small, and unauthenticated search could be locked down. [Jetstream](https://bsky.network/docs/jetstream/) needs a long-running socket, and its history replay needs auth, so it doesn't fit an hourly batch job. Background: [How is science discussed on Bluesky?](https://arxiv.org/abs/2507.18840), [Paper Skygest](https://arxiv.org/abs/2601.04253). |
+| 3 | More arXiv archives | Coverage for New | Same RSS | `cs` on 11 Dec: 830 new, 93 cross, 458 replacements | **Adopted** (schema 2): one feed per archive, because [combined feeds cap at 2,000 items](https://info.arxiv.org/help/rss.html). |
+| 4 | [bioRxiv / medRxiv API](https://api.biorxiv.org/) | Non-arXiv preprints | Free, no key | Live: 597 bioRxiv papers on 10–11 Dec | Possible later for New. It has no attention signal, and non-arXiv IDs would need a schema change. |
+| 5 | [Semantic Scholar Graph API](https://api.semanticscholar.org/api-docs/) | Citations, TLDRs | Shared keyless pool; a free key gives 1 request/s; batch of 500 IDs | Live: keyless calls returned 429 twice | Not useful for Hot, since new papers have about 0 citations. Only for a future "this month" view, with a key stored as an Actions secret. |
+| 6 | [OpenReview API v2](https://docs.openreview.net/) | Venue status, review scores | Public for open venues | Not called | Seasonal (around ICLR/NeurIPS). A possible badge later. |
+
+Rejected:
+
+- **Crossref Event Data**: shut down on 23 April 2026.
+- **Reddit Data API**: closed to new applications since 31 Oct 2026, and the free tier ends in March 2027.
+- **GitHub stars**: HF trending already ranks by 24 h star velocity (since 11 Dec 2026). Adding stars would count the same signal twice, and the spec already excludes star weighting.
+- **OpenAlex**: needs an API key and charges per use, and its metadata duplicates arXiv.
+- **Altmetric Details Page API**: the fetch and counts endpoints need a key, which is commercial or granted on request for non-commercial use.
+- **alphaXiv**: no public API was found (a guessed endpoint returned 404). It is reachable only through its own MCP integrations.
+- **X/Twitter API**: paid. Current pricing was not checked.
+
+### HN integration as built
+
+- One GET per build: `search_by_date?query=arxiv.org&restrictSearchableAttributes=url&tags=story&numericFilters=created_at_i>{now−7d}&hitsPerPage=1000`.
+- Accepts story URLs on `arxiv.org`, `www.arxiv.org` and `export.arxiv.org` with `/abs/`, `/pdf/` or `/html/` followed by a modern ID. Other hosts, legacy IDs and stories without a URL are ignored.
+- Per paper it keeps the story with the most points, ties broken by most comments, then lowest story ID.
+- Only papers already in a published view get an `hn` value. HN never adds rows or changes ranking.
+- On failure, each paper keeps its previous `hn` value. The source is optional and never blocks a build.
+- Open questions: how much overlap there is with HF-tracked papers (measure over two weeks), and whether a separate "Discussed" view is worth a schema change.
+- First overlap measurement (2026-12-13, Sunday): HN had 73 distinct arXiv papers in 7 days. 14 of them are in the HF counter table of 21,322 papers, and only 1 of the 4 stories with ≥20 points is. No paper in that day's Hot or 24h had an HN story. HN and HF mostly surface different papers, so HN links will appear mainly on New rows once the weekday all-archive edition is published. This supports showing HN as a separate signal and a possible future "Discussed" view, not as a ranking input.

@@ -64,6 +64,13 @@ class ValidationTests(unittest.TestCase):
         doc["views"]["new"]["feeds"]["cs"]["items"]["2612.00001"] = "replace"
         mutations.append(doc)
 
+        for bad in ({"id": "javascript:1", "points": 1, "comments": 0},
+                    {"id": "9001", "points": -1, "comments": 0},
+                    {"id": "9001", "points": 1}):
+            doc = copy.deepcopy(FIXTURE)
+            doc["papers"]["2612.00001"]["hn"] = bad
+            mutations.append(doc)
+
         for mutated in mutations:
             with self.assertRaises(ValueError):
                 validate(mutated)

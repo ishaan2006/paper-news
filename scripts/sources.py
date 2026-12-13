@@ -17,6 +17,7 @@ HUB = "https://huggingface.co"
 COMMIT_URL = HUB + "/api/datasets/hysts-bot-data/daily-papers-stats/commits/main"
 CODE_URL = HUB + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
 DAILY_URL = HUB + "/api/daily_papers"
+HN_URL = "https://hn.algolia.com/api/v1/search_by_date"
 HEADERS = {"User-Agent": "PaperNews/1.0", "Accept-Encoding": "identity"}
 LIMITS = {"commits": 4 << 20, "counts": 16 << 20, "xml": 32 << 20,
           "daily": 32 << 20, "code": 128 << 20, "prior": 16 << 20}
@@ -281,6 +282,55 @@ def fetch_codes(get):
                 result.pop(key, None); conflicts.add(key)
             elif key not in result: result[key] = link
     return result
+
+
+_HN_PATH = re.compile(r"/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5})(?:v[1-9][0-9]*)?(?:\.pdf)?/?\Z")
+
+
+def _hn_key(url):
+    """Map an HN story URL to a canonical arXiv ID, or None."""
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or parts.hostname not in ("arxiv.org", "www.arxiv.org", "export.arxiv.org"):
+        return None
+    match = _HN_PATH.search(parts.path)
+    if not match:
+        return None
+    try:
+        return _identity(match.group(1))[0]
+    except ValueError:
+        return None
+
+
+def fetch_hn(get, now):
+    """Best HN story per arXiv ID over the last 7 days: {id: {"id", "points", "comments"}}."""
+    since = int((now - timedelta(days=7)).timestamp())
+    url = HN_URL + "?" + urllib.parse.urlencode({
+        "query": "arxiv.org", "restrictSearchableAttributes": "url", "tags": "story",
+        "numericFilters": f"created_at_i>{since}", "hitsPerPage": 1000})
+    data = _fetch_json(get, url, LIMITS["daily"])
+    hits = data.get("hits") if isinstance(data, dict) else None
+    if not isinstance(hits, list):
+        raise ValueError("HN response must contain a hits array")
+    best = {}
+    for hit in hits:
+        if not isinstance(hit, dict):
+            raise ValueError("invalid HN hit")
+        key = _hn_key(hit.get("url"))
+        story, points, comments = hit.get("objectID"), hit.get("points"), hit.get("num_comments")
+        if key is None or not isinstance(story, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", story):
+            continue
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in (points, comments)):
+            continue
+        entry = {"id": story, "points": points, "comments": comments}
+        rank = (-points, -comments, int(story))
+        if key not in best or rank < best[key][0]:
+            best[key] = (rank, entry)
+    return {key: entry for key, (_, entry) in best.items()}
 
 
 def daily(get, date):

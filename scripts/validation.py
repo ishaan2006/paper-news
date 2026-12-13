@@ -58,7 +58,14 @@ def _plain(value, where, empty=False):
 
 
 def _paper(record, paper_id, generated):
-    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code"), f"papers[{paper_id}]")
+    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code", "hn"), f"papers[{paper_id}]")
+    hn = record["hn"]
+    if hn is not None:
+        _keys(hn, ("id", "points", "comments"), f"papers[{paper_id}].hn")
+        if not isinstance(hn["id"], str) or not re.fullmatch(r"[1-9][0-9]{0,11}", hn["id"], re.ASCII):
+            _fail(f"papers[{paper_id}].hn.id must be an HN item number")
+        _count(hn["points"], f"papers[{paper_id}].hn.points")
+        _count(hn["comments"], f"papers[{paper_id}].hn.comments")
     _plain(record["title"], f"papers[{paper_id}].title")
     _plain(record["authors"], f"papers[{paper_id}].authors", empty=True)
     subjects = record["subjects"]
@@ -200,7 +207,7 @@ def _new(view, generated, papers):
 def validate(doc) -> None:
     """Raise ValueError unless *doc* satisfies the complete public schema."""
     _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "papers", "views"), "document")
-    if type(doc["schema"]) is not int or doc["schema"] != 2:
+    if type(doc["schema"]) is not int or doc["schema"] != 3:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":

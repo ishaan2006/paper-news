@@ -17,6 +17,15 @@ COMMITS = f"{HF}/api/datasets/{STATS}/commits/main"
 META = HF + "/datasets/hysts-bot-data/daily-papers/resolve/main/data.json"
 RSS = "https://rss.arxiv.org/rss/"
 ATOM = "https://export.arxiv.org/api/query"
+HN = "https://hn.algolia.com/api/v1/search_by_date"
+HN_HITS = [  # best story per paper wins; other hosts, URL-less and unpublished papers are ignored
+    {"objectID": "9002", "url": f"https://arxiv.org/pdf/{A}", "points": 5, "num_comments": 0},
+    {"objectID": "9001", "url": f"https://arxiv.org/abs/{A}v2", "points": 42, "num_comments": 17},
+    {"objectID": "9003", "url": f"https://www.arxiv.org/pdf/{B}v2.pdf", "points": 3, "num_comments": 1},
+    {"objectID": "9004", "url": f"https://example.com/abs/{C}", "points": 99, "num_comments": 9},
+    {"objectID": "9005", "url": None, "points": 50, "num_comments": 4},
+    {"objectID": "9006", "url": f"https://arxiv.org/abs/{G}", "points": 7, "num_comments": 2},
+]
 HOURS = [0, 1, 6, 24, 26]
 SHA = {h: f"{h+1:040x}" for h in HOURS}
 VALUES = {
@@ -98,6 +107,12 @@ def fake_get(url):
                 {"arxiv_id": B, "github": "https://github.com.invalid/b/evil"}]
     elif url.startswith(RSS) and url[len(RSS):] in ARCHIVES:
         data = {"cs": CS, "stat": ML}.get(url[len(RSS):], QUIET)
+    elif url.startswith(HN + "?"):
+        query = parse_qs(urlsplit(url).query)
+        window = query["numericFilters"][0].removeprefix("created_at_i>")
+        if not window.isdigit() or query["tags"] != ["story"] or query["restrictSearchableAttributes"] != ["url"]:
+            raise AssertionError(url)
+        data = {"hits": HN_HITS}
     elif url.startswith(ATOM + "?"):
         query = parse_qs(urlsplit(url).query)
         ids = query["id_list"][0].split(",")
@@ -117,6 +132,9 @@ class Contract(unittest.TestCase):
         self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertEqual(set(doc["papers"]), {A, B, C, E, F, H})
         self.assertEqual(tuple(doc["views"]["new"]["feeds"]), ARCHIVES)
+        self.assertEqual(doc["papers"][A]["hn"], {"id": "9001", "points": 42, "comments": 17})
+        self.assertEqual(doc["papers"][B]["hn"], {"id": "9003", "points": 3, "comments": 1})
+        self.assertEqual({k for k, p in doc["papers"].items() if p["hn"]}, {A, B})
         for url in (RSS+"cs", RSS+"stat", ATOM+"?id_list="+",".join(ENTRIES)+"&max_results=3"):
             ET.fromstring(fake_get(url)[2])
         for name, hours, order in [("hot", 6, [H, A, C, B]), ("24h", 24, [B, H, A, C])]:
