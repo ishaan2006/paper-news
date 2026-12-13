@@ -107,3 +107,11 @@ No overflow at any width (`scrollWidth == innerWidth`). Coordinator scan: no `in
 - Live, cold from schema 4: exit 0, valid, 157 s, 97,215 B / 27,730 B gzip.
   - Hot 30 rows (HN 3, Bluesky 1); 24h 139 rows (HN 10, Bluesky 30).
   - History: 193 Bluesky posts, 74 HN stories. OpenReview: 40 checked, 1 matched.
+
+## Semantic Scholar (schema 6)
+
+2026-12-13. Ranked papers get a citation count, a TLDR and a Semantic Scholar link from one batch POST per build. Each paper is re-checked once per UTC day. The source is optional and not used for ranking. A schema-5 previous artifact is upgraded in place, so the HN and Bluesky history is kept.
+
+- Keyless availability sampled at 08:11Z: 2 of 6 batch calls and 1 of 6 single-paper calls returned 200; the rest were 429.
+- Offline: 64/64 on Python 3.15 and 3.12.
+- Live, upgraded from schema 5: exit 0, valid, 76 s. 138 papers checked, 138 found, 124 with a TLDR. History kept (2 readings each). 157,164 B / 47,342 B gzip: the TLDRs add about 20 KB gzip.

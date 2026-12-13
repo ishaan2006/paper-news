@@ -1,5 +1,5 @@
 {
-  "schema": 5,
+  "schema": 6,
   "generated_at": "2026-12-11T16:17:00Z",
   "source": "archive",
   "hot_hours": 6,
@@ -57,6 +57,13 @@
         "checked": "2026-12-11",
         "forum": "abcDEF123",
         "venue": "ICLR 2027 Conference Submission"
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": "https://www.semanticscholar.org/paper/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "citations": 12,
+        "influential": 3,
+        "tldr": "A fast index for search."
       }
     },
     "2612.00002": {
@@ -82,6 +89,13 @@
         "checked": "2026-12-11",
         "forum": null,
         "venue": null
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": "https://www.semanticscholar.org/paper/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "citations": 0,
+        "influential": 0,
+        "tldr": null
       }
     },
     "2612.00003": {
@@ -103,6 +117,13 @@
         "checked": "2026-12-11",
         "forum": null,
         "venue": null
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": null,
+        "citations": null,
+        "influential": null,
+        "tldr": null
       }
     },
     "2612.00005": {
@@ -128,6 +149,13 @@
         "checked": "2026-12-11",
         "forum": null,
         "venue": null
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": null,
+        "citations": null,
+        "influential": null,
+        "tldr": null
       }
     },
     "2612.00006": {
@@ -142,7 +170,8 @@
       "code": null,
       "hn": null,
       "bsky": null,
-      "openreview": null
+      "openreview": null,
+      "s2": null
     },
     "2612.00008": {
       "title": "Beyond CS",
@@ -163,6 +192,13 @@
         "checked": "2026-12-11",
         "forum": null,
         "venue": null
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": null,
+        "citations": null,
+        "influential": null,
+        "tldr": null
       }
     }
   },

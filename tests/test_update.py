@@ -10,16 +10,16 @@ from unittest.mock import patch
 
 from test_contract import (
     ATOM, BSKY, COMMITS, CS, EXPECTED, HF, HN, HN_HITS, META, ML, NOW, OPENREVIEW, RSS, SHA,
-    fake_get,
+    fake_get, fake_post,
 )
 
 
 UPDATE_AVAILABLE = importlib.util.find_spec("scripts.update") is not None
 
 
-def _build(previous=None, get=fake_get, now=NOW, hot_hours=6):
+def _build(previous=None, get=fake_get, now=NOW, hot_hours=6, post=fake_post):
     from scripts.update import build
-    return build(now=now, previous=previous, get=get, hot_hours=hot_hours)
+    return build(now=now, previous=previous, get=get, hot_hours=hot_hours, post=post)
 
 
 def _quiet_feeds_get(url):
@@ -347,7 +347,7 @@ class UpdateIntegrationTests(unittest.TestCase):
 
     def test_retired_schema_1_previous_starts_cold(self):
         from scripts.update import _read_previous
-        for schema in (1, 2):
+        for schema in (1, 2, 3, 4):
             legacy = dict(copy.deepcopy(EXPECTED), schema=schema)
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "data.json"
@@ -402,6 +402,37 @@ class UpdateIntegrationTests(unittest.TestCase):
         gains = _story_gains(fetch_bsky(get, later), _story_history(first, "bsky", later),
                              later - dt.timedelta(hours=6), "engagement")
         self.assertEqual(gains, {"2612.00002": 9})
+
+    def test_semantic_scholar_is_one_daily_batch_and_failure_keeps_values(self):
+        first = _build()
+        batches = []
+        def counting(url, payload):
+            batches.append(payload["ids"])
+            return fake_post(url, payload)
+        same_day = _build(first, now=NOW + dt.timedelta(hours=1), post=counting)
+        self.assertEqual(batches, [])
+        self.assertEqual(same_day["papers"]["2612.00001"]["s2"], first["papers"]["2612.00001"]["s2"])
+        _build(first, now=NOW + dt.timedelta(hours=10), post=counting)
+        self.assertEqual(len(batches), 1)
+        self.assertEqual(set(batches[0]), {"ARXIV:" + k for k, p in first["papers"].items() if p["s2"]})
+        down = _build(first, now=NOW + dt.timedelta(hours=10), post=lambda url, payload: (429, {}, b""))
+        self.assertEqual(down["papers"]["2612.00001"]["s2"], first["papers"]["2612.00001"]["s2"])
+        none = _build(post=None)  # no POST transport: Semantic Scholar is skipped, never guessed
+        self.assertTrue(all(p["s2"] is None for p in none["papers"].values()))
+
+    def test_schema_5_previous_upgrades_in_place(self):
+        from scripts.update import _read_previous
+        legacy = copy.deepcopy(EXPECTED)
+        legacy["schema"] = 5
+        for paper in legacy["papers"].values():
+            del paper["s2"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.json"
+            path.write_text(json.dumps(legacy))
+            upgraded = _read_previous(path, fake_get, NOW)
+        self.assertEqual(upgraded["schema"], 6)
+        self.assertEqual(upgraded["history"], EXPECTED["history"])
+        self.assertTrue(all(p["s2"] is None for p in upgraded["papers"].values()))
 
     def test_openreview_is_checked_once_per_day_and_capped(self):
         first = _build()
@@ -459,7 +490,8 @@ class UpdateIntegrationTests(unittest.TestCase):
 
     def test_cli_write_produces_valid_compact_document(self):
         from scripts import update
-        with tempfile.TemporaryDirectory() as td, patch("scripts.sources.get", side_effect=fake_get):
+        with tempfile.TemporaryDirectory() as td, patch("scripts.sources.get", side_effect=fake_get), \
+                patch("scripts.sources.post", side_effect=fake_post):
             output = Path(td) / "data.json"
             class FrozenDateTime(dt.datetime):
                 @classmethod

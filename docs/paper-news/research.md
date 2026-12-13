@@ -84,3 +84,4 @@ Rejected:
   - First live run: 1 of 40 ranked papers matched (an ICLR 2026 Poster). Spot checks showed real misses: arXiv titles that differ from the submission title, and trending papers that are not on OpenReview.
   - The search endpoint returned bursty 429s at 2 s spacing, so OpenReview is never retried, stops after 3 failures and is capped at 20 lookups per build.
 - **Semantic Scholar:** not built yet. It needs an API key requested at https://www.semanticscholar.org/product/api#api-key-form, stored as an Actions secret.
+- **Semantic Scholar, as built (2026-12-13):** a keyless batch POST works on the shared pool, but about 1 call in 3 succeeds, so keyless calls get 6 spaced attempts. A key has been requested. Once it is stored as the `S2_API_KEY` Actions secret, the workflow sends it with no code change. The request plan matches the key application: one batch per hourly build, each ranked paper at most once per UTC day.

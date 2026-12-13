@@ -56,6 +56,23 @@ def openreview_notes(title):
             note("abcDEF123", "ICLR 2027 Conference Submission", "ICLR.cc/2027/Conference/Submission")]
 
 
+S2 = "https://api.semanticscholar.org/graph/v1/paper/batch"
+S2_RECORDS = {
+    A: {"paperId": "a" * 40, "externalIds": {"ArXiv": A}, "url": "https://www.semanticscholar.org/paper/" + "a" * 40,
+        "citationCount": 12, "influentialCitationCount": 3,
+        "tldr": {"model": "tldr@v2.0.0", "text": "A fast   index for\nsearch."}},
+    B: {"paperId": "b" * 40, "externalIds": {"ArXiv": B}, "url": "https://www.semanticscholar.org/paper/" + "b" * 40,
+        "citationCount": 0, "influentialCitationCount": 0, "tldr": None},
+}
+
+
+def fake_post(url, payload):
+    if not url.startswith(S2 + "?fields=") or set(payload) != {"ids"} or not 0 < len(payload["ids"]) <= 500:
+        raise AssertionError(url)
+    rows = [S2_RECORDS.get(raw.removeprefix("ARXIV:")) for raw in payload["ids"]]
+    return 200, {}, json.dumps(rows).encode()
+
+
 HN_HITS = [  # cold start: only stories posted inside a window count; other hosts and URL-less stories are ignored
     {"objectID": "9002", "url": f"https://arxiv.org/pdf/{A}", "points": 5, "num_comments": 0, "created_at_i": int(NOW.timestamp()) - 3 * 86400},
     {"objectID": "9001", "url": f"https://arxiv.org/abs/{A}v2", "points": 42, "num_comments": 17, "created_at_i": int(NOW.timestamp()) - 7200},
@@ -189,6 +206,12 @@ class Contract(unittest.TestCase):
             "checked": "2026-12-11", "forum": "abcDEF123", "venue": "ICLR 2027 Conference Submission"})
         self.assertEqual(doc["papers"][B]["openreview"], {"checked": "2026-12-11", "forum": None, "venue": None})
         self.assertIsNone(doc["papers"][F]["openreview"])  # New-only papers are not looked up
+        self.assertEqual(doc["papers"][A]["s2"], {"checked": "2026-12-11", "url": S2_RECORDS[A]["url"],
+                                                  "citations": 12, "influential": 3, "tldr": "A fast index for search."})
+        self.assertEqual(doc["papers"][B]["s2"]["tldr"], None)
+        self.assertEqual(doc["papers"][C]["s2"], {"checked": "2026-12-11", "url": None, "citations": None,
+                                                  "influential": None, "tldr": None})
+        self.assertIsNone(doc["papers"][F]["s2"])  # New-only papers are not looked up
         self.assertEqual(len(doc["history"]["bsky"][0]["points"]), 5)
         self.assertEqual(doc["history"]["hn"], [{"at": doc["generated_at"], "points": {
             "9001": 42, "9002": 5, "9003": 3, "9006": 7, "9007": 25}}])
@@ -224,7 +247,7 @@ class Contract(unittest.TestCase):
     def test_build(self):
         from scripts.update import build
         with patch("socket.getaddrinfo", side_effect=AssertionError("offline test")):
-            first = build(now=NOW, previous=None, get=fake_get, hot_hours=6)
+            first = build(now=NOW, previous=None, get=fake_get, hot_hours=6, post=fake_post)
             self.assertEqual(first, EXPECTED)
 
             def failed_history(url):
@@ -233,7 +256,7 @@ class Contract(unittest.TestCase):
                 return fake_get(url)
 
             later = NOW + dt.timedelta(hours=4)
-            second = build(now=later, previous=first, get=failed_history, hot_hours=6)
+            second = build(now=later, previous=first, get=failed_history, hot_hours=6, post=fake_post)
             for name in ("hot", "24h"):
                 self.assertEqual(second["views"][name], dict(EXPECTED["views"][name], status="carried"))
             self.assertEqual(second["views"]["new"]["rows"], EXPECTED["views"]["new"]["rows"])

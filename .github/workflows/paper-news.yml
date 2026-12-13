@@ -49,6 +49,8 @@ jobs:
         env:
           PUBLIC_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           PUBLISH: ${{ vars.PAPER_NEWS_PUBLISH }}
+          # optional; empty until the repository secret exists, then sent as x-api-key
+          S2_API_KEY: ${{ secrets.S2_API_KEY }}
         run: |
           args=()
           if [[ "$PUBLISH" == "true" ]]; then

@@ -156,6 +156,25 @@ def _story_gains(stories_by_paper, history, base, field):
     return gains
 
 
+def _semantic_scholar(papers, order, old, now, post):
+    """One batch per build for ranked papers not checked today; failures keep the last values."""
+    today = _stamp(now)[:10]
+    prior = (old or {}).get("papers", {})
+    for key in papers:
+        papers[key]["s2"] = copy.deepcopy(prior.get(key, {}).get("s2"))
+    due = [key for key in order if not papers[key]["s2"] or papers[key]["s2"]["checked"] != today][:500]
+    if post is None or not due:
+        return
+    try:
+        found = sources.fetch_s2(post, due)
+    except (OSError, ValueError) as exc:
+        LOG.warning("optional Semantic Scholar lookup failed: %s", exc)
+        return
+    empty = {"url": None, "citations": None, "influential": None, "tldr": None}
+    for key in due:
+        papers[key]["s2"] = {"checked": today, **(found.get(key) or empty)}
+
+
 def _openreview(papers, order, old, now, get):
     """Attach venue badges to ranked papers, re-checking each at most once per UTC day."""
     today = _stamp(now)[:10]
@@ -291,7 +310,7 @@ def _log_build_summary(stats):
         stats.get("written", False), stats.get("elapsed", 0.0))
 
 
-def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False):
+def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None):
     """Build the public document and always report the run's source evidence."""
     global _LAST_BUILD_SUMMARY
     started = time.monotonic()
@@ -311,7 +330,8 @@ def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False):
         return get(url)
 
     try:
-        doc = _build(now=now, previous=previous, get=tracked_get, hot_hours=hot_hours, stats=stats, allow_quiet_start=allow_quiet_start)
+        doc = _build(now=now, previous=previous, get=tracked_get, hot_hours=hot_hours, stats=stats,
+                     allow_quiet_start=allow_quiet_start, post=post)
         payload = (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
         stats["output_bytes"] = len(payload)
         stats["gzip_bytes"] = len(gzip.compress(payload, mtime=0))
@@ -335,7 +355,7 @@ def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False):
             _log_build_summary(stats)
 
 
-def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
+def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, post=None):
     """Build the public document, isolating independent provider failures."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -524,8 +544,9 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False):
                 story["id"]: story[field] for entries in stories[source].values() for story in entries}})
     ranked_order = [row["id"] for name in ("hot", "24h") for row in views[name]["rows"] if row["id"] in papers]
     _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get)
+    _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post)
 
-    doc = {"schema": 5, "generated_at": _stamp(now), "source": "archive",
+    doc = {"schema": 6, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
            "weights": dict(ranking.WEIGHTS), "history": histories,
            "papers": papers,
@@ -575,6 +596,12 @@ def _read_previous(path, get, now):
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid previous artifact") from exc
+    if isinstance(value, dict) and value.get("schema") == 5 and isinstance(value.get("papers"), dict):
+        # schema 6 only adds Semantic Scholar context; upgrade in place to keep HN/Bluesky history
+        for paper in value["papers"].values():
+            if isinstance(paper, dict):
+                paper.setdefault("s2", None)
+        value["schema"] = 6
     if isinstance(value, dict) and value.get("schema") in (1, 2, 3, 4):
         # older schemas lack all-archive feeds (1), HN (2), weighted rows (3) or Bluesky/OpenReview (4)
         LOG.warning("previous artifact uses retired schema %s; starting cold", value["schema"])
@@ -640,7 +667,8 @@ def main(argv=None):
             return 0
         previous = _read_previous(args.prev, sources.get, now)
         _DEFER_BUILD_SUMMARY = True
-        doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS, allow_quiet_start=args.allow_quiet_start)
+        doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS,
+                    allow_quiet_start=args.allow_quiet_start, post=sources.post)
         _atomic_write(args.out, doc)
         if _LAST_BUILD_SUMMARY is not None:
             _LAST_BUILD_SUMMARY["written"] = True

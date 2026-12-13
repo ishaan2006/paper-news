@@ -58,7 +58,21 @@ def _plain(value, where, empty=False):
 
 
 def _paper(record, paper_id, generated):
-    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code", "hn", "bsky", "openreview"), f"papers[{paper_id}]")
+    _keys(record, ("title", "authors", "subjects", "version", "submitted_at", "checked_at", "code", "hn", "bsky", "openreview", "s2"), f"papers[{paper_id}]")
+    s2 = record["s2"]
+    if s2 is not None:
+        _keys(s2, ("checked", "url", "citations", "influential", "tldr"), f"papers[{paper_id}].s2")
+        _day(s2["checked"], f"papers[{paper_id}].s2.checked")
+        if s2["url"] is not None and (not isinstance(s2["url"], str)
+                                      or not re.fullmatch(r"https://www\.semanticscholar\.org/paper/[0-9a-f]{40}", s2["url"], re.ASCII)):
+            _fail(f"papers[{paper_id}].s2.url must be a Semantic Scholar paper URL")
+        for field in ("citations", "influential"):
+            if s2[field] is not None:
+                _count(s2[field], f"papers[{paper_id}].s2.{field}")
+        if s2["tldr"] is not None:
+            _plain(s2["tldr"], f"papers[{paper_id}].s2.tldr")
+            if len(s2["tldr"]) > 600:
+                _fail(f"papers[{paper_id}].s2.tldr is too long")
     bsky = record["bsky"]
     if bsky is not None:
         _keys(bsky, ("post", "engagement"), f"papers[{paper_id}].bsky")
@@ -276,7 +290,7 @@ def _new(view, generated, papers):
 def validate(doc) -> None:
     """Raise ValueError unless *doc* satisfies the complete public schema."""
     _keys(doc, ("schema", "generated_at", "source", "hot_hours", "code_checked_at", "weights", "history", "papers", "views"), "document")
-    if type(doc["schema"]) is not int or doc["schema"] != 5:
+    if type(doc["schema"]) is not int or doc["schema"] != 6:
         _fail("unknown schema")
     generated = _stamp(doc["generated_at"], "generated_at")
     if doc["source"] != "archive":

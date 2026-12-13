@@ -94,6 +94,26 @@ class OptionalSourceTests(unittest.TestCase):
             sources.get("https://hn.algolia.com/api/v1/search_by_date?x=1")
             self.assertEqual(len(calls), 3)
 
+    def test_s2_key_is_sent_only_when_set_and_keyless_retries_more(self):
+        from unittest.mock import patch
+        from scripts import sources
+        seen = []
+        def fake(url, limit, timeout, data=None, extra=None):
+            seen.append(dict(extra or {}))
+            return 429, {}, b""
+        with patch.object(sources, "_read_request", fake), patch.object(sources.time, "sleep", lambda _s: None):
+            with patch.dict("os.environ", {"S2_API_KEY": ""}):
+                sources.post(sources.S2_BATCH_URL, {"ids": ["ARXIV:2612.00001"]})
+            self.assertEqual(len(seen), 6)
+            self.assertNotIn("x-api-key", seen[0])
+            seen.clear()
+            with patch.dict("os.environ", {"S2_API_KEY": "test-key"}):
+                sources.post(sources.S2_BATCH_URL, {"ids": ["ARXIV:2612.00001"]})
+            self.assertEqual(len(seen), 3)
+            self.assertEqual(seen[0]["x-api-key"], "test-key")
+        with self.assertRaises(OSError):
+            sources.post("https://example.com/x", {})
+
     def test_arxiv_links_are_recognized_in_every_form(self):
         from scripts.sources import _arxiv_url_key
         for url in ("https://arxiv.org/abs/2612.00001v2", "http://www.arxiv.org/pdf/2612.00001.pdf",

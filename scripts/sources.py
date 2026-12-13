@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import socket
 import time
@@ -20,6 +21,8 @@ DAILY_URL = HUB + "/api/daily_papers"
 HN_URL = "https://hn.algolia.com/api/v1/search_by_date"
 BSKY_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
 OPENREVIEW_URL = "https://api2.openreview.net/notes/search"
+S2_BATCH_URL = ("https://api.semanticscholar.org/graph/v1/paper/batch"
+                "?fields=externalIds,url,citationCount,influentialCitationCount,tldr")
 HEADERS = {"User-Agent": "PaperNews/1.0", "Accept-Encoding": "identity"}
 LIMITS = {"commits": 4 << 20, "counts": 16 << 20, "xml": 32 << 20,
           "daily": 32 << 20, "code": 128 << 20, "prior": 16 << 20}
@@ -78,10 +81,11 @@ class _HTTPSRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _read_request(url, limit, timeout):
+def _read_request(url, limit, timeout, data=None, extra=None):
     if urllib.parse.urlsplit(url).scheme.lower() != "https":
         raise OSError("HTTPS required")
-    req = urllib.request.Request(url, headers=HEADERS, method="GET")
+    req = urllib.request.Request(url, data=data, headers={**HEADERS, **(extra or {})},
+                                 method="POST" if data is not None else "GET")
     opener = urllib.request.build_opener(_HTTPSRedirect())
     try:
         with opener.open(req, timeout=timeout) as response:
@@ -439,6 +443,60 @@ def fetch_openreview(get, title):
         pending = bool(re.search(r"Submission|Submitted", venue))
         found.append(((("/Workshop/" in venueid), -max(years, default=0), pending, forum), {"forum": forum, "venue": venue}))
     return min(found)[1] if found else None
+
+
+def post(url, payload):
+    """POST JSON to Semantic Scholar, the one source that needs it.
+
+    Sends S2_API_KEY as x-api-key when set; never logs it. Without a key the shared public pool
+    often answers 429, so keyless calls get more spaced attempts."""
+    if _host(url) != "api.semanticscholar.org":
+        raise OSError("POST is only used for Semantic Scholar")
+    key = os.environ.get("S2_API_KEY", "").strip()
+    extra = {"Content-Type": "application/json", **({"x-api-key": key} if key else {})}
+    data = json.dumps(payload).encode("utf-8")
+    last = 2 if key else 5
+    for attempt in range(last + 1):
+        try:
+            status, headers, body = _read_request(url, LIMITS["daily"], 30, data, extra)
+        except (TimeoutError, socket.timeout, urllib.error.URLError, ConnectionError, OSError):
+            status, headers, body = 0, {}, b""
+        if (status and status not in _RETRY) or attempt == last:
+            return status, headers, body
+        time.sleep(min(30, max(5, _retry_after(headers, lambda: datetime.now(timezone.utc)))))
+    return 0, {}, b""
+
+
+_S2_URL = re.compile(r"https://www\.semanticscholar\.org/paper/[0-9a-f]{40}\Z")
+
+
+def fetch_s2(post_json, ids):
+    """Semantic Scholar context for up to 500 arXiv IDs: {id: {"url", "citations", "influential", "tldr"} or None}."""
+    ids = list(ids)
+    if not 0 < len(ids) <= 500:
+        raise ValueError("a Semantic Scholar batch holds 1 to 500 IDs")
+    status, _headers, body = post_json(S2_BATCH_URL, {"ids": [f"ARXIV:{key}" for key in ids]})
+    if status != 200:
+        raise OSError(f"Semantic Scholar returned {status}")
+    if len(body) > LIMITS["daily"]:
+        raise ValueError("Semantic Scholar response exceeds size limit")
+    rows = _json(body)
+    if not isinstance(rows, list) or len(rows) != len(ids):
+        raise ValueError("Semantic Scholar batch must return one entry per ID")
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    result = {}
+    for key, row in zip(ids, rows):
+        if not isinstance(row, dict):
+            result[key] = None
+            continue
+        if (row.get("externalIds") or {}).get("ArXiv") not in (None, key):
+            raise ValueError("Semantic Scholar returned a different paper")
+        url = row.get("url") if isinstance(row.get("url"), str) and _S2_URL.fullmatch(row["url"]) else None
+        tldr = (row.get("tldr") or {}).get("text") if isinstance(row.get("tldr"), dict) else None
+        tldr = " ".join(tldr.split())[:600] if isinstance(tldr, str) and tldr.strip() else None
+        result[key] = {"url": url, "citations": count(row.get("citationCount")),
+                       "influential": count(row.get("influentialCitationCount")), "tldr": tldr}
+    return result
 
 
 def daily(get, date):
