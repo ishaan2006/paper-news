@@ -139,7 +139,9 @@ class UiRegressionTests(unittest.TestCase):
         html = INDEX_HTML.read_text(encoding="utf-8")
         for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
             self.assertNotIn(forbidden, html, f"Forbidden DOM sink {forbidden} found")
-        self.assertIsNone(re.search(r"<script\b[^>]*\bsrc\s*=", html, re.IGNORECASE))
+        srcs = re.findall(r"<script\b[^>]*\bsrc\s*=\s*['\"]([^'\"]+)", html, re.IGNORECASE)
+        self.assertEqual(srcs, ["vendor/katex/katex.min.js"])  # same-origin vendored KaTeX only
+        self.assertTrue((INDEX_HTML.parent / srcs[0]).is_file())
         self.assertIsNone(re.search(r"<link\b[^>]*\brel\s*=\s*['\"]?stylesheet", html, re.IGNORECASE))
         self.assertIsNone(re.search(r"<link\b[^>]*fonts\.", html, re.IGNORECASE))
         style_match = re.search(r"<style>([\s\S]*?)</style>", html)
