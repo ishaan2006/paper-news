@@ -689,7 +689,7 @@ for (const [hash, expectedActiveLabel] of [
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { appendPaperLinks, paperRow, "
+            "globalThis.__ui = { appendPaperLinks, paperRow, titleNodes, "
             "setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -810,6 +810,15 @@ const hotRow = fixture.views.hot.rows.find(r => r.id === arxivId);
 const hotLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '', page: 1 });
 const hotStats = hotLi.children[1].children.find(c => c.className === 'paper-stats');
 assert.ok(textOf(hotStats).includes('total · PDF · arXiv'), `Unexpected hot stats: ${textOf(hotStats)}`);
+
+// Inline TeX titles render as text plus sup/sub elements, never raw markup
+const tex = t => ui.titleNodes(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
+assert.strictEqual(tex('$A^2$-R1: Aesthetics'), 'A<sup>2</sup>-R1: Aesthetics');
+assert.strictEqual(tex('X$^{2}$-Gaussian'), 'X<sup>2</sup>-Gaussian');
+assert.strictEqual(tex('Ly$α$ of the $z=4.7$ quasar'), 'Lyα of the z=4.7 quasar');
+assert.strictEqual(tex('$\\mathcal{O}(n_{\\rm eff}\\log n)$ and $\\alpha$'), 'O(n<sub>eff</sub>log n) and α');
+assert.strictEqual(tex('A $5 million model'), 'A $5 million model');
+assert.strictEqual(tex('<b>plain</b>'), '<b>plain</b>');
 
 const newLi = ui.paperRow(arxivId, { id: arxivId, date: '2026-12-11', kind: 'new' }, 'new', 1, { view: 'new', subject: '', page: 1 });
 const newStats = newLi.children[1].children.find(c => c.className === 'paper-stats');
