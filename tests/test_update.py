@@ -599,6 +599,25 @@ class UpdateIntegrationTests(unittest.TestCase):
             self.assertTrue(state_output.read_bytes().endswith(b"\n"))
             self.assertEqual(update.main(["--check", str(output), "--state", str(state_output)]), 0)
             self.assertEqual(update.rehydrate(expected_pub, expected_state), EXPECTED)
+            feed_output = Path(td) / "feed.xml"
+            self.assertTrue(feed_output.exists())
+            from xml.etree import ElementTree as ET
+            rss_root = ET.fromstring(feed_output.read_bytes())
+            self.assertEqual(rss_root.tag, "rss")
+            self.assertTrue(rss_root.findall("channel/item"))
+
+            # Non-data.json --out skips feed.xml unless --feed-out is explicitly passed.
+            other_out = Path(td) / "snapshot.json"
+            custom_feed = Path(td) / "custom.xml"
+            with patch.object(update.dt, "datetime", FrozenDateTime):
+                self.assertEqual(update.main(["--out", str(other_out)]), 0)
+            self.assertFalse((Path(td) / "snapshot.feed.xml").exists())
+            with patch.object(update.dt, "datetime", FrozenDateTime):
+                self.assertEqual(update.main(["--out", str(other_out), "--feed-out", str(custom_feed)]), 0)
+            self.assertEqual(custom_feed.read_bytes(), feed_output.read_bytes())
+            with self.assertRaises(SystemExit) as cm:
+                update.main(["--check", str(output), "--feed-out", str(custom_feed)])
+            self.assertEqual(cm.exception.code, 2)
 
     def test_schema_6_migration_preserves_gains_and_order(self):
         from scripts import update
@@ -716,6 +735,146 @@ class UpdateIntegrationTests(unittest.TestCase):
             self.assertEqual(live_mismatched["views"]["hot"]["status"], "ok")
             hot_rows_mismatched = {row["id"]: row for row in live_mismatched["views"]["hot"]["rows"]}
             self.assertNotIn("hn", hot_rows_mismatched["2612.00001"]["gains"])
+
+    def test_story_history_keeps_full_26h_and_4h_buckets_to_170h(self):
+        from scripts.update import _story_history
+        readings = [
+            {"at": (NOW - dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ"), "points": {"1": h}}
+            for h in range(175, 0, -1)
+        ]
+        old = {"history": {"hn": readings}}
+        kept = _story_history(old, "hn", NOW)
+        ages = [int((NOW - dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00"))).total_seconds() // 3600) for r in kept]
+        self.assertTrue(all(h in ages for h in range(1, 27)))
+        self.assertTrue(all(a <= 170 for a in ages))
+        older_buckets = [
+            int(dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp()) // (4 * 3600)
+            for r in kept
+            if (NOW - dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00"))) > dt.timedelta(hours=26)
+        ]
+        self.assertEqual(len(older_buckets), len(set(older_buckets)))
+        self.assertGreaterEqual(len(older_buckets), 34)
+
+    def test_week_view_build_cap_150_carry_and_rehydrate(self):
+        from scripts import update
+        from scripts.validation import validate
+        from test_contract import CS, ML, QUIET, RSS, ATOM, stamp
+
+        week_ids = [f"2612.{300 + i:05d}" for i in range(160)]
+        hours = [0, 1, 6, 24, 168]
+        shas = {h: f"{h + 700:040x}" for h in hours}
+
+        def get(url):
+            if url == COMMITS:
+                rows = [{"id": shas[h], "date": stamp(h), "title": "Upload data.json with huggingface_hub"} for h in hours]
+                return 200, {}, json.dumps(rows).encode()
+            if url == COMMITS + "?cursor=second":
+                return 200, {}, b"[]"
+            if "/resolve/" in url and url.endswith("/data.json"):
+                h = next((hr for hr in hours if url.endswith(f"/{shas[hr]}/data.json")), None)
+                if h is None:
+                    return fake_get(url)
+                if h == 168:
+                    rows = [{"arxiv_id": pid, "upvotes": 10} for pid in week_ids]
+                elif h in (6, 24):
+                    rows = [{"arxiv_id": pid, "upvotes": 100} for pid in week_ids[:5]]
+                else:
+                    rows = [{"arxiv_id": pid, "upvotes": 200 - idx if idx < 5 else 20 + (160 - idx)}
+                            for idx, pid in enumerate(week_ids)]
+                return 200, {}, json.dumps(rows).encode()
+            if url.startswith(ATOM + "?"):
+                from urllib.parse import parse_qs, urlsplit
+                ids = parse_qs(urlsplit(url).query)["id_list"][0].split(",")
+                entries = "".join(
+                    f'<entry><id>http://arxiv.org/abs/{pid}v1</id>'
+                    f'<published>2026-12-01T00:00:00Z</published><title>Week Paper {pid}</title>'
+                    f'<author><name>Ada</name></author><category term="cs.AI"/>'
+                    f'<summary>Summary for {pid}.</summary></entry>'
+                    for pid in ids
+                )
+                return 200, {}, ('<feed xmlns="http://www.w3.org/2005/Atom">' + entries + '</feed>').encode()
+            if url.startswith(RSS):
+                return 200, {}, (CS if url == RSS + "cs" else (ML if url == RSS + "stat" else QUIET)).encode()
+            if url.startswith(HN + "?"):
+                return 200, {}, b'{"hits": []}'
+            if url.startswith(BSKY + "?"):
+                return 200, {}, b'{"posts": []}'
+            return fake_get(url)
+
+        prev_hist = {
+            "schema": 8,
+            "generated_at": (NOW - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "source": "archive",
+            "hot_hours": 6,
+            "code_checked_at": None,
+            "weights": dict(update.ranking.WEIGHTS),
+            "history": {
+                "hn": [{"at": stamp(167), "points": {"9999": 5}}],
+                "lobsters": [],
+                "bsky": [],
+            },
+            "aliases": {},
+            "alias_evidence": [],
+            "alias_conflicts": [],
+            "papers": {},
+            "views": {
+                "hot": {"status": "unavailable", "as_of": None, "baseline": None, "missing": 0, "rows": [], "scales": {}},
+                "24h": {"status": "unavailable", "as_of": None, "baseline": None, "missing": 0, "rows": [], "scales": {}},
+                "new": {"feeds": {s: {"status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}}
+                                    if s in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+                                    else {"status": "unavailable", "date": None, "checked_at": None, "items": {}}
+                                  for s in update.arxiv.ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")},
+                        "rows": []},
+            },
+        }
+        doc = _build(previous=prev_hist, get=get, now=NOW)
+        validate(doc)
+        self.assertIn("week", doc["views"])
+        week = doc["views"]["week"]
+        self.assertEqual(week["status"], "ok")
+        self.assertEqual(week["as_of"], stamp(0))
+        self.assertEqual(week["baseline"], stamp(168))
+        self.assertEqual(len(week["rows"]), 150)
+        self.assertEqual(doc["papers"][week_ids[10]]["abstract"], f"Summary for {week_ids[10]}.")
+
+        pub, state = update.split_artifact(doc)
+        self.assertIn("week", pub["views"])
+        self.assertEqual(pub["papers"][week_ids[10]]["abstract"], f"Summary for {week_ids[10]}.")
+        self.assertEqual(update.rehydrate(pub, state), doc)
+
+        carried = _build(doc, _fail_prefixes(COMMITS), NOW + dt.timedelta(hours=2))
+        self.assertEqual(carried["views"]["week"], _status_view(doc["views"]["week"]))
+
+    def test_europe_pmc_feed_uses_lookback_window_in_build(self):
+        seen_urls = []
+
+        def epmc_get(url):
+            if url.startswith("https://www.ebi.ac.uk/europepmc/webservices/rest/search?"):
+                seen_urls.append(url)
+                return 200, {}, json.dumps({
+                    "hitCount": 1,
+                    "nextCursorMark": None,
+                    "resultList": {"result": [{
+                        "id": "PPR12345",
+                        "source": "PPR",
+                        "doi": "10.20944/preprints202612.0001.v1",
+                        "title": "Preprint from two days ago",
+                        "authorString": "Ada Lovelace",
+                        "firstPublicationDate": "2026-12-09",
+                        "bookOrReportDetails": {"publisher": "Preprints.org"},
+                        "abstractText": "Short abstract. Second sentence.",
+                    }]},
+                }).encode()
+            return fake_get(url)
+
+        doc = _build(get=epmc_get)
+        self.assertEqual(len(seen_urls), 1)
+        self.assertIn("2026-12-09+TO+2026-12-11", seen_urls[0])
+        epmc_feed = doc["views"]["new"]["feeds"]["europepmc"]
+        self.assertEqual(epmc_feed["status"], "ok")
+        self.assertEqual(epmc_feed["dates"]["doi:10.20944/preprints202612.0001.v1"], "2026-12-09")
+        self.assertEqual(doc["papers"]["doi:10.20944/preprints202612.0001.v1"]["abstract"],
+                         "Short abstract. Second sentence.")
 
 
 if __name__ == "__main__":

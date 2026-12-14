@@ -1,6 +1,7 @@
 """Strict paper identity and broad-field helpers for recognized public URLs."""
 from __future__ import annotations
 
+import html
 import re
 from urllib.parse import unquote, urlsplit
 
@@ -235,3 +236,76 @@ def paper_fields(subjects):
         if field:
             fields.add(field)
     return sorted(fields)
+
+
+_ABSTRACT_HEADING_TAG = re.compile(
+    r"<(?:[A-Za-z0-9_-]+:)?(?:title|h[1-6])(?:\s+[^>]*)?>\s*abstract\s*:?\s*</(?:[A-Za-z0-9_-]+:)?(?:title|h[1-6])>",
+    re.I,
+)
+_HTML_TAG = re.compile(r"<[^\s<>][^>]*>")
+_ARXIV_RSS_PREFIX = re.compile(r"^arXiv:\S+\s+Announce\s+Type:\s+\S+\s+Abstract:\s*", re.I)
+_ABSTRACT_PREFIX = re.compile(r"^Abstract:\s*", re.I)
+_SENTENCE_END = re.compile(r'([.!?])(["\'\)\]]*)(?=\s|$)')
+_ABBREV = frozenset({
+    "e.g", "i.e", "et al", "fig", "figs", "eq", "eqs", "vs",
+    "dr", "prof", "mr", "mrs", "ms", "jr", "sr", "rev",
+    "no", "vol", "pp", "ch", "sec", "ref", "refs", "approx",
+})
+
+
+def _is_sentence_break(text, start, punct):
+    if punct != ".":
+        return True
+    before = text[:start]
+    if before.endswith("."):
+        return False
+    if re.search(r"(?:^|\s)et\s+al\Z", before, re.I):
+        return False
+    if re.search(r"(?:^|[\s(\[\"'])(?:[A-Za-z]\.)+[A-Za-z]\Z", before):
+        return False
+    if re.search(r"(?:^|[\s(\[\"'.,])[A-Z]\Z", before):
+        return False
+    match = re.search(r"([A-Za-z]+)\Z", before)
+    if match and match.group(1).lower() in _ABBREV:
+        return False
+    return True
+
+
+def abstract_snippet(raw, max_sentences=2, max_chars=280):
+    """Return a clean plain-text snippet of up to max_sentences and max_chars, or None."""
+    if not isinstance(raw, str) or max_sentences < 1 or max_chars < 1:
+        return None
+    limit = min(int(max_chars), 400)
+    text = html.unescape(raw)
+    text = _ABSTRACT_HEADING_TAG.sub(" ", text)
+    text = _HTML_TAG.sub(" ", text)
+    text = " ".join(text.split())
+    text = _ARXIV_RSS_PREFIX.sub("", text)
+    text = _ABSTRACT_PREFIX.sub("", text)
+    text = " ".join(text.split())
+    if not text:
+        return None
+
+    count = 0
+    snippet = text
+    for match in _SENTENCE_END.finditer(text):
+        if not _is_sentence_break(text, match.start(), match.group(1)):
+            continue
+        count += 1
+        if count >= max_sentences:
+            snippet = text[:match.end()].strip()
+            break
+
+    if len(snippet) <= limit:
+        return snippet
+    if limit == 1:
+        return "…"
+    prefix = snippet[:limit - 1]
+    if not snippet[limit - 1].isspace():
+        cut = prefix.rfind(" ")
+        if cut > 0:
+            prefix = prefix[:cut]
+    prefix = prefix.rstrip(" ,;:")
+    if not prefix:
+        prefix = snippet[:limit - 1].rstrip()
+    return (prefix + "…") if prefix else "…"

@@ -1,19 +1,22 @@
 """Pure ranking helpers for archive observations and arXiv editions."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import math
 import hashlib
 
 
+def _select_end(times, cutoff):
+    ordered = sorted({t for t in times if t <= cutoff})
+    if not ordered or cutoff - ordered[-1] > timedelta(hours=3):
+        return None, ordered
+    return ordered[-1], ordered
+
+
 def select(times, cutoff, hot_hours):
     """Choose the accepted end, optional previous reading, and two baselines."""
-    ordered = sorted({t for t in times if t <= cutoff})
+    end, ordered = _select_end(times, cutoff)
     result = {"T": None, "P": None, "Bhot": None, "Bday": None}
-    if not ordered:
-        return result
-
-    end = ordered[-1]
-    if cutoff - end > timedelta(hours=3):
+    if end is None:
         return result
     result["T"] = end
 
@@ -30,6 +33,18 @@ def select(times, cutoff, hot_hours):
     result["Bhot"] = baseline(hot_hours)
     result["Bday"] = result["Bhot"] if hot_hours == 24 else baseline(24)
     return result
+
+
+def select_week(times, cutoff, *, tolerance_hours=6) -> dict[str, datetime | None]:
+    """Choose the accepted end and optional 7-day baseline."""
+    end, ordered = _select_end(times, cutoff)
+    if end is None:
+        return {"T": None, "Bweek": None}
+    target = timedelta(days=7)
+    tolerance = timedelta(hours=tolerance_hours)
+    candidates = [t for t in ordered if t < end and abs((end - t) - target) <= tolerance]
+    bweek = min(candidates, key=lambda t: (abs((end - t) - target), t), default=None)
+    return {"T": end, "Bweek": bweek}
 
 
 def rank(samples, end, base, interior):

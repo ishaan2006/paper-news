@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.paper_ids import doi_key, paper_fields, paper_key
+from scripts.paper_ids import abstract_snippet, doi_key, paper_fields, paper_key
 
 
 class PaperIds(unittest.TestCase):
@@ -124,6 +124,58 @@ class PaperIds(unittest.TestCase):
         self.assertEqual(paper_fields(["health-economics"]), ["economics"])
         self.assertEqual(paper_fields(["health-informatics"]), ["medicine"])
         self.assertEqual(paper_fields(["finance"]), ["economics"])
+
+    def test_abstract_snippet_handles_empty_boilerplate_and_tags(self):
+        for empty in (None, 42, [], "", "   \n\t ", "Abstract:   ",
+                      "arXiv:2612.00001v1 Announce Type: new \nAbstract:   "):
+            self.assertIsNone(abstract_snippet(empty))
+
+        rss_raw = ("arXiv:2612.00001v1 Announce Type: replace-cross\n"
+                   "Abstract: We propose &lt;b&gt;fast&lt;/b&gt; attention with x &lt; 1 and y &gt; 0. "
+                   "It beats baselines! Third sentence.")
+        self.assertEqual(
+            abstract_snippet(rss_raw),
+            "We propose fast attention with x < 1 and y > 0. It beats baselines!",
+        )
+
+        epmc_raw = "<title>Abstract</title>  <p>Objectives &amp; aims.</p><p>Second sentence. Third.</p>"
+        self.assertEqual(abstract_snippet(epmc_raw), "Objectives & aims. Second sentence.")
+
+        self.assertEqual(
+            abstract_snippet("Abstract interpretation proves safety. Second sentence. Third."),
+            "Abstract interpretation proves safety. Second sentence.",
+        )
+
+    def test_abstract_snippet_abbreviations_and_bounds(self):
+        text = (
+            "Dr. J. R. Smith et al. (2025) compare Eq. 1 vs. Fig. 2 (e.g. using pi = 3.14, i.e. fast). "
+            "Prof. A. Einstein confirmed the result! "
+            "A third sentence should be dropped."
+        )
+        self.assertEqual(
+            abstract_snippet(text),
+            "Dr. J. R. Smith et al. (2025) compare Eq. 1 vs. Fig. 2 (e.g. using pi = 3.14, i.e. fast). "
+            "Prof. A. Einstein confirmed the result!",
+        )
+        self.assertEqual(
+            abstract_snippet(text, max_sentences=1),
+            "Dr. J. R. Smith et al. (2025) compare Eq. 1 vs. Fig. 2 (e.g. using pi = 3.14, i.e. fast).",
+        )
+
+        long_text = "word " * 120
+        capped_default = abstract_snippet(long_text)
+        self.assertIsNotNone(capped_default)
+        self.assertLessEqual(len(capped_default), 280)
+        self.assertTrue(capped_default.endswith("…"))
+        self.assertFalse(capped_default.endswith(" …"))
+
+        capped_hard = abstract_snippet(long_text, max_chars=1000)
+        self.assertIsNotNone(capped_hard)
+        self.assertLessEqual(len(capped_hard), 400)
+        self.assertTrue(capped_hard.endswith("…"))
+
+        self.assertEqual(abstract_snippet("Alpha beta gamma", max_chars=11), "Alpha beta…")
+        self.assertEqual(abstract_snippet("A" * 50, max_chars=20), ("A" * 19) + "…")
 
 
 if __name__ == "__main__":

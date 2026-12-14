@@ -3,5 +3,6 @@ __pycache__/
 .work/
 site/data.json
 site/state.json
+site/feed.xml
 site/*.tmp
 .DS_Store

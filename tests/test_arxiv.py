@@ -106,6 +106,41 @@ class ArxivTests(unittest.TestCase):
         self.assertEqual(query, {"id_list": [",".join(sorted([B, C, H]))], "max_results": ["3"]})
         self.assertIn("%2C", calls[1])
 
+    def test_rss_and_atom_extract_abstract_only_when_present(self):
+        rss_body = f"""<rss version="2.0" xmlns:arxiv="http://arxiv.org/schemas/atom"
+          xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+          <pubDate>Fri, 11 Dec 2026 00:00:00 -0500</pubDate>
+          <item><title>With Abstract</title><dc:creator>Ada</dc:creator>
+            <guid>oai:arXiv.org:{A}v1</guid><link>https://arxiv.org/abs/{A}</link>
+            <category>cs.AI</category><arxiv:announce_type>new</arxiv:announce_type>
+            <description>arXiv:{A}v1 Announce Type: new
+Abstract: First sentence (e.g. Fig. 1). Second sentence! Third sentence.</description></item>
+          <item><title>Empty Abstract</title><dc:creator>Bo</dc:creator>
+            <guid>oai:arXiv.org:{B}v1</guid><link>https://arxiv.org/abs/{B}</link>
+            <category>cs.AI</category><arxiv:announce_type>new</arxiv:announce_type>
+            <description>arXiv:{B}v1 Announce Type: new Abstract:   </description></item>
+          <item><title>No Description</title><dc:creator>Cal</dc:creator>
+            <guid>oai:arXiv.org:{C}v1</guid><link>https://arxiv.org/abs/{C}</link>
+            <category>cs.AI</category><arxiv:announce_type>new</arxiv:announce_type></item>
+        </channel></rss>"""
+        _, rss_papers = parse_rss(rss_body, "cs", NOW)
+        self.assertEqual(rss_papers[A]["abstract"], "First sentence (e.g. Fig. 1). Second sentence!")
+        self.assertNotIn("abstract", rss_papers[B])
+        self.assertNotIn("abstract", rss_papers[C])
+
+        atom_body = f"""<feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><id>http://arxiv.org/abs/{A}v1</id><published>2026-12-11T00:00:00Z</published>
+            <title>Atom With Summary</title><author><name>Ada</name></author>
+            <category term="cs.AI"/>
+            <summary>  First &amp; second. Another sentence. End. </summary></entry>
+          <entry><id>http://arxiv.org/abs/{B}v1</id><published>2026-12-11T00:00:00Z</published>
+            <title>Atom Empty Summary</title><author><name>Bo</name></author>
+            <category term="cs.AI"/><summary>   </summary></entry>
+        </feed>"""
+        atom_papers = parse_atom(atom_body, [A, B], NOW)
+        self.assertEqual(atom_papers[A]["abstract"], "First & second. Another sentence.")
+        self.assertNotIn("abstract", atom_papers[B])
+
 
 if __name__ == "__main__":
     unittest.main()

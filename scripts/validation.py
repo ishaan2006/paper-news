@@ -83,7 +83,10 @@ def _paper(record, paper_id, generated, internal=False):
     keys = ("title", "authors", "subjects", "version", "submitted_at", "code", "hn", "lobsters", "bsky",
             "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
     if internal: keys += ("checked_at",)
-    _keys(record, keys, f"papers[{paper_id}]")
+    expected = set(keys)
+    if isinstance(record, dict) and "abstract" in record:
+        expected.add("abstract")
+    _keys(record, expected, f"papers[{paper_id}]")
     s2 = record["s2"]
     if s2 is not None:
         _keys(s2, (("checked", "url", "citations", "influential", "tldr") if internal else ("url", "citations", "influential", "tldr")), f"papers[{paper_id}].s2")
@@ -172,6 +175,10 @@ def _paper(record, paper_id, generated, internal=False):
         _fail(f"papers[{paper_id}].fields contains invalid field slugs")
     if not isinstance(record["venue"], (str, type(None))): _fail(f"papers[{paper_id}].venue must be text or null")
     if record["venue"] is not None: _plain(record["venue"], f"papers[{paper_id}].venue")
+    if "abstract" in record:
+        _plain(record["abstract"], f"papers[{paper_id}].abstract")
+        if len(record["abstract"]) > 400:
+            _fail(f"papers[{paper_id}].abstract is too long")
 
 
 def _ranked(view, name, generated, hot_hours, papers, weights):
@@ -207,8 +214,11 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
         _fail(f"views.{name} partial status requires rows and missing candidates")
     if status == "carried" and missing > 0 and not rows:
         _fail(f"views.{name} carried status cannot lose its prior rows")
-    target = hot_hours if name == "hot" else 24
-    if abs((as_of - baseline) - timedelta(hours=target)) > timedelta(seconds=3600):
+    if name == "week":
+        target, tolerance = 168, timedelta(hours=6)
+    else:
+        target, tolerance = (hot_hours if name == "hot" else 24), timedelta(seconds=3600)
+    if abs((as_of - baseline) - timedelta(hours=target)) > tolerance:
         _fail(f"views.{name} endpoints are outside nominal tolerance")
 
     from scripts.ranking import score
@@ -394,12 +404,14 @@ def _validate_body(doc, internal):
         _id(paper_id, "paper key")
         _paper(record, paper_id, generated, internal=internal)
     views = doc["views"]
-    _keys(views, ("hot", "24h", "new"), "views")
+    if not isinstance(views, dict) or set(views) not in ({"hot", "24h", "new"}, {"hot", "24h", "week", "new"}):
+        _fail("views must have keys ('hot', '24h', 'new') or ('hot', '24h', 'week', 'new')")
     referenced = set()
     from scripts.ranking import WEIGHTS
     if doc["weights"] != WEIGHTS:
         _fail("weights must match the published ranking weights")
-    for name in ("hot", "24h"):
+    ranked_names = ("hot", "24h", "week") if "week" in views else ("hot", "24h")
+    for name in ranked_names:
         referenced.update(_ranked(views[name], name, generated, hot_hours, papers, doc["weights"]))
     referenced.update(_new(views["new"], generated, papers, doc["aliases"]))
     if set(papers) != referenced:

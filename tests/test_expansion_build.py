@@ -373,6 +373,75 @@ class ExpansionBuildTests(unittest.TestCase):
         self.assertEqual(resolved_fallback[empty_doi]["fields"], [])
         self.assertTrue(any("OpenAlex" in msg for msg in logs.output))
 
+    def test_abstract_preservation_across_resolve_and_doi_lookup(self):
+        from scripts import sources, update
+        from tests.test_contract import NOW
+
+        old = {"papers": {
+            "2612.00001": {
+                "title": "Old", "authors": "A", "subjects": ["cs.AI"], "version": 1,
+                "submitted_at": "2026-12-10T00:00:00Z", "checked_at": "2026-12-11T00:00:00Z",
+                "code": None, "abstract": "Prior arXiv abstract.",
+            },
+            "doi:10.5555/doi1": {
+                "title": "DOI Old", "authors": "B", "subjects": ["crossref:Biology"], "version": None,
+                "submitted_at": "2026-12-10T00:00:00Z", "checked_at": "2026-12-01T00:00:00Z",
+                "code": None, "source": "crossref", "page": "https://doi.org/10.5555/doi1",
+                "pdf": None, "fields": ["biology"], "venue": "Journal",
+                "abstract": "Prior DOI abstract.",
+            },
+        }}
+        fresh_rss = {
+            "2612.00001": {
+                "title": "Newer", "authors": "A", "subjects": ["cs.AI"], "version": 2,
+                "submitted_at": None, "checked_at": update._stamp(NOW), "code": None,
+            },
+            "2612.00002": {
+                "title": "Fresh Abs", "authors": "B", "subjects": ["cs.AI"], "version": 1,
+                "submitted_at": None, "checked_at": update._stamp(NOW), "code": None,
+                "abstract": "Fresh RSS abstract.",
+            },
+            "2612.00003": {
+                "title": "Empty Abs", "authors": "C", "subjects": ["cs.AI"], "version": 1,
+                "submitted_at": None, "checked_at": update._stamp(NOW), "code": None,
+                "abstract": "",
+            },
+        }
+        resolved, unresolved = update._resolve(["2612.00001", "2612.00002", "2612.00003"], fresh_rss, old, NOW, [], lambda _u: (404, {}, b""))
+        self.assertEqual(unresolved, set())
+        self.assertEqual(resolved["2612.00001"]["abstract"], "Prior arXiv abstract.")
+        self.assertEqual(resolved["2612.00002"]["abstract"], "Fresh RSS abstract.")
+        self.assertNotIn("abstract", resolved["2612.00003"])
+
+        doi_meta = {
+            "title": "DOI Fresh", "authors": "B", "subjects": ["crossref:Biology"], "version": None,
+            "submitted_at": "2026-12-10T00:00:00Z", "checked_at": update._stamp(NOW),
+            "code": None, "source": "crossref", "page": "https://doi.org/10.5555/doi1",
+            "pdf": None, "fields": ["biology"], "venue": "Journal",
+        }
+        with patch.object(sources, "fetch_crossref", return_value=(dict(doi_meta), [])):
+            res_dois, _, _ = _resolve_dois({"doi:10.5555/doi1": 10}, {}, {}, old, NOW, lambda _u: (404, {}, b""), {}, {})
+        self.assertEqual(res_dois["doi:10.5555/doi1"]["abstract"], "Prior DOI abstract.")
+
+        with patch.object(sources, "fetch_crossref", return_value=(dict(doi_meta, abstract="Fresh DOI abstract."), [])):
+            res_dois_fresh, _, _ = _resolve_dois({"doi:10.5555/doi1": 10}, {}, {}, old, NOW, lambda _u: (404, {}, b""), {}, {})
+        self.assertEqual(res_dois_fresh["doi:10.5555/doi1"]["abstract"], "Fresh DOI abstract.")
+
+    def test_eligible_doi_candidates_include_week_window(self):
+        from datetime import timedelta
+        from tests.test_contract import NOW
+
+        bhot = NOW - timedelta(hours=6)
+        bweek = NOW - timedelta(days=7)
+        stories = {"hn": {
+            "doi:10.5555/week-mover": [{"id": "777", "points": 25, "created": int((bweek + timedelta(hours=1)).timestamp())}],
+        }, "lobsters": None, "bsky": None}
+        history = {"hn": [{"at": _stamp(bhot), "points": {"777": 25}}, {"at": _stamp(bweek), "points": {"777": 5}}], "lobsters": [], "bsky": []}
+        selected = {"T": NOW, "Bhot": bhot, "Bday": bhot, "Bweek": bweek}
+        samples = {bweek: {"paper": 1}, bhot: {"paper": 1}, NOW: {"paper": 2}}
+        self.assertEqual(_eligible_doi_candidates(stories, history, selected, samples, None, 6),
+                         {"doi:10.5555/week-mover": 20})
+
 
 if __name__ == "__main__":
     unittest.main()

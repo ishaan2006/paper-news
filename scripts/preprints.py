@@ -15,8 +15,8 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 def _helpers():
     # Shared identity and category mapping live with the identity implementation.
-    from scripts.paper_ids import doi_key, paper_fields
-    return doi_key, paper_fields
+    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
+    return doi_key, paper_fields, abstract_snippet
 
 
 def _json(body):
@@ -130,7 +130,9 @@ def _clean_record(row, server, doi_key):
     return key, version, date, row
 
 
-def _metadata(row, server, key, version, now, doi_key, paper_fields):
+def _metadata(row, server, key, version, now, doi_key, paper_fields, abstract_snippet=None):
+    if abstract_snippet is None:
+        from scripts.paper_ids import abstract_snippet
     base_doi = row["doi"].strip().lower()
     page = f"https://www.{server}.org/content/{quote(base_doi, safe='/.')}v{version}"
     pdf = page + ".full.pdf"
@@ -154,6 +156,9 @@ def _metadata(row, server, key, version, now, doi_key, paper_fields):
         "openreview": None, "s2": None, "source": server, "page": page, "pdf": pdf,
         "fields": paper_fields([f"{server}:{category}"]), "venue": None,
     }
+    snippet = abstract_snippet(row.get("abstract"))
+    if snippet is not None:
+        metadata["abstract"] = snippet
     return metadata, [(key, journal_key)] if journal_key else []
 
 
@@ -163,7 +168,7 @@ def fetch_rxiv(get, server, now):
         raise ValueError("unknown rxiv server")
     today = _now_day(now)
     start, end = today - dt.timedelta(days=1), today
-    doi_key, paper_fields = _helpers()
+    doi_key, paper_fields, abstract_snippet = _helpers()
     rows, fingerprints, cursor, total = [], set(), 0, None
     for _ in range(PAGE_LIMIT):
         url = f"{API}/details/{server}/{start.isoformat()}/{end.isoformat()}/{cursor}"
@@ -195,7 +200,7 @@ def fetch_rxiv(get, server, now):
             first_dates[key] = min(date, first_dates.get(key, date))
     papers, evidence = {}, []
     for key, (version, row) in latest.items():
-        papers[key], links = _metadata(row, server, key, version, now, doi_key, paper_fields)
+        papers[key], links = _metadata(row, server, key, version, now, doi_key, paper_fields, abstract_snippet)
         if key in first_dates:
             papers[key]["submitted_at"] = first_dates[key].isoformat()
         evidence.extend(links)
@@ -212,7 +217,7 @@ def lookup_rxiv(get, server, key, now):
         raise ValueError("unknown rxiv server")
     if not isinstance(now, dt.datetime) or now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
-    doi_key, paper_fields = _helpers()
+    doi_key, paper_fields, abstract_snippet = _helpers()
     canonical = doi_key(key)
     if not isinstance(canonical, str) or not canonical.startswith("doi:"):
         raise ValueError("invalid DOI key")
@@ -226,7 +231,7 @@ def lookup_rxiv(get, server, key, now):
     if not matches:
         return None, []
     version, row = max(((version, row) for _key, version, _date, row in matches), key=lambda item: item[0])
-    metadata, evidence = _metadata(row, server, canonical, version, now, doi_key, paper_fields)
+    metadata, evidence = _metadata(row, server, canonical, version, now, doi_key, paper_fields, abstract_snippet)
     first_dates = [date for _key, record_version, date, _row in matches if record_version == 1]
     if first_dates:
         metadata["submitted_at"] = min(first_dates).isoformat()

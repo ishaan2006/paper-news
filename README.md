@@ -29,7 +29,8 @@
 Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics, and a retraction-integrity badge.
 
 - **Zero dependencies:** Python 3.12+ standard library only—no `pip install`, no `npm`, no build step.
-- **Static & self-contained:** One static [`site/index.html`](site/index.html) client reading a validated public `data.json`, paired with a companion `state.json`.
+- **Static & self-contained:** One static [`site/index.html`](site/index.html) client reading a validated public `data.json`, paired with a companion `state.json` and an RSS 2.0 `feed.xml` for Hot and New.
+- **Reader-friendly:** Client-side search, collapsible abstract snippets on papers without a TLDR, system dark mode, `j`/`k`/`s`/`m`/`/`/`?` keyboard shortcuts, Open Graph link previews, and BibTeX/link export for saved papers.
 - **Fail-safe freshness:** Missing or stale endpoints never fabricate gains or replace newer timestamps; failed feeds carry cleanly.
 
 ---
@@ -59,12 +60,14 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 |---|---|---|
 | **Hot** | Papers with measured HF vote, HN point, Lobste.rs point, or Bluesky reaction gains (arXiv & DOI) | Weighted multi-source score (~6h window) |
 | **24h** | Same sources, independently measured over a full day | Weighted multi-source score (24h window) |
+| **Week** | Top movers measured over 7 days from rolling archive and story history | Weighted multi-source score (7-day window) |
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
-| **Saved** | Browser-local bookmarks with full offline metadata & link snapshots | Last saved first |
+| **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
 
-- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all four views.
+- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all five views.
 - **CS & Tech:** `CS` (`cs.*`), `AI` (`cs.AI`), `ML` (`cs.LG`), `Cyber` (`cs.CR`), `NLP` (`cs.CL`), `Vision` (`cs.CV`), `Robotics` (`cs.RO`), `Software` (`cs.SE`), `Systems` (`cs.DC`), `Agents` (`cs.MA`), and `Graphics` (`cs.GR`).
 - **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
+- **Search & Shortcuts:** Instant browser search across titles, authors, abstracts, TLDRs, venues, and subjects (`/` to focus, `j`/`k` to move, `s` to save, `m` to toggle `More`, `o` to open, `?` for help), plus an RSS feed at [`feed.xml`](https://ishaan2006.github.io/paper-news/feed.xml).
 
 > [!NOTE]
 > Signals measure activity on Hugging Face, Hacker News, Lobste.rs, and Bluesky—they say nothing about scientific quality, acceptance, or peer review. OpenAlex retraction flags are shown as an integrity signal, not a verdict.
@@ -73,7 +76,7 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 
 ## Architecture
 
-Each hourly build gathers independent feeds and attention readings, consolidates verified identities, scores window gains, and atomically writes a generation-matched public/state pair (`data.json` + `state.json`).
+Each hourly build gathers independent feeds and attention readings, consolidates verified identities, scores window gains, and atomically writes a generation-matched public/state pair (`data.json` + `state.json`) alongside `feed.xml`.
 
 ```mermaid
 %%{init: {

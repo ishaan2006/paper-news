@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from scripts.ranking import new_rows, rank, select, usable
+from scripts.ranking import new_rows, rank, select, select_week, usable
 
 
 UTC = timezone.utc
@@ -93,6 +93,23 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(select([T, T + timedelta(seconds=1)], T, 6)["T"], T)
         self.assertEqual(select([T, T - timedelta(hours=3)], T, 6)["T"], T)
         self.assertIsNone(select([T - timedelta(hours=3, seconds=1)], T, 6)["T"])
+
+    def test_select_week_tolerance_ties_and_cutoff(self):
+        week = 7 * 24
+        self.assertEqual(select_week([T, stamp(week)], T), {"T": T, "Bweek": stamp(week)})
+        self.assertEqual(
+            select_week([T, stamp(week + 6), stamp(week - 6)], T),
+            {"T": T, "Bweek": stamp(week + 6)},
+        )
+        self.assertEqual(
+            select_week([T, stamp(week + 4), stamp(week - 2)], T),
+            {"T": T, "Bweek": stamp(week - 2)},
+        )
+        self.assertIsNone(select_week([T, stamp(week + 6) - timedelta(seconds=1), stamp(week - 6) + timedelta(seconds=1)], T)["Bweek"])
+        self.assertEqual(select_week([T, stamp(week + 2)], T, tolerance_hours=2)["Bweek"], stamp(week + 2))
+        self.assertIsNone(select_week([T, stamp(week + 3)], T, tolerance_hours=2)["Bweek"])
+        self.assertEqual(select_week([T - timedelta(hours=3, seconds=1), stamp(week)], T), {"T": None, "Bweek": None})
+        self.assertEqual(select_week([T, T + timedelta(seconds=1), stamp(week)], T), {"T": T, "Bweek": stamp(week)})
 
 
 class WeightedScoreTests(unittest.TestCase):

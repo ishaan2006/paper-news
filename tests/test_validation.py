@@ -262,6 +262,73 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_state(bad_state_schema)
 
+    def test_abstract_and_week_view_validation(self):
+        from datetime import datetime, timedelta, timezone
+        from scripts.ranking import score
+
+        doc = copy.deepcopy(FIXTURE)
+        doc["papers"]["2612.00001"]["abstract"] = "A concise summary."
+        validate(doc)
+        pub, state = split_artifact(doc)
+        self.assertEqual(pub["papers"]["2612.00001"]["abstract"], "A concise summary.")
+        validate_public(pub)
+        validate_pair(pub, state)
+
+        for bad_abstract in ("", "  leading space", "double  space", "new\nline", "x" * 401, None, 123):
+            bad_doc = copy.deepcopy(doc)
+            bad_doc["papers"]["2612.00001"]["abstract"] = bad_abstract
+            with self.subTest(bad_abstract=bad_abstract), self.assertRaises(ValueError):
+                validate(bad_doc)
+            bad_pub = copy.deepcopy(pub)
+            bad_pub["papers"]["2612.00001"]["abstract"] = bad_abstract
+            with self.subTest(bad_pub_abstract=bad_abstract), self.assertRaises(ValueError):
+                validate_public(bad_pub)
+
+        as_of = datetime.strptime(doc["views"]["hot"]["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        week_only_id = "2612.00099"
+        doc["papers"][week_only_id] = copy.deepcopy(doc["papers"]["2612.00001"])
+        doc["papers"][week_only_id]["title"] = "Week Only"
+        doc["papers"][week_only_id]["code"] = None
+        doc["papers"][week_only_id]["hn"] = None
+        doc["papers"][week_only_id]["openreview"] = None
+        doc["papers"][week_only_id]["s2"] = None
+        scales = {"hf": 20}
+        gains = {"hf": 10}
+        doc["views"]["week"] = {
+            "status": "ok",
+            "as_of": as_of.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "baseline": (as_of - timedelta(hours=168)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "missing": 0,
+            "rows": [{
+                "id": week_only_id,
+                "score": score(gains, scales, doc["weights"]),
+                "gains": gains,
+                "hf": {"from": (as_of - timedelta(hours=168)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       "before": 5, "total": 15},
+            }],
+            "scales": scales,
+        }
+        validate(doc)
+        pub_w, state_w = split_artifact(doc)
+        validate_public(pub_w)
+        validate_pair(pub_w, state_w)
+
+        # +/- 6h tolerance is accepted for week, +/- 7h is rejected.
+        for offset, should_pass in ((162, True), (174, True), (161, False), (175, False)):
+            cand = copy.deepcopy(doc)
+            cand["views"]["week"]["baseline"] = (as_of - timedelta(hours=offset)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            cand["views"]["week"]["rows"][0]["hf"]["from"] = cand["views"]["week"]["baseline"]
+            if should_pass:
+                validate(cand)
+            else:
+                with self.assertRaises(ValueError):
+                    validate(cand)
+
+        bad_views = copy.deepcopy(doc)
+        bad_views["views"]["month"] = copy.deepcopy(doc["views"]["week"])
+        with self.assertRaises(ValueError):
+            validate(bad_views)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -864,3 +864,409 @@ assert.ok(!textOf(fullSpan).includes('$'), textOf(fullSpan));
                 text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_og_image_head_metadata_rss_and_dark_mode(self):
+        og_image = ROOT / "site" / "og-image.png"
+        self.assertTrue(og_image.is_file(), "Expected site/og-image.png to exist")
+        data = og_image.read_bytes()
+        self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), "Expected valid PNG signature")
+        self.assertEqual(data[12:16], b"IHDR")
+        width = int.from_bytes(data[16:20], "big")
+        height = int.from_bytes(data[20:24], "big")
+        self.assertEqual((width, height), (1200, 630))
+
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        head_match = re.search(r"<head>([\s\S]*?)</head>", html, re.IGNORECASE)
+        self.assertIsNotNone(head_match)
+        head = head_match.group(1)
+
+        for snippet in (
+            'rel="alternate" type="application/rss+xml" title="Paper News RSS" href="./feed.xml"',
+            'name="description"',
+            'name="theme-color" content="#ff6600"',
+            'property="og:type" content="website"',
+            'property="og:site_name" content="Paper News"',
+            'property="og:title" content="Paper News"',
+            'property="og:description"',
+            'property="og:url" content="https://ishaan2006.github.io/paper-news/"',
+            'property="og:image" content="https://ishaan2006.github.io/paper-news/og-image.png"',
+            'property="og:image:width" content="1200"',
+            'property="og:image:height" content="630"',
+            'property="og:image:alt"',
+            'name="twitter:card" content="summary_large_image"',
+            'name="twitter:title" content="Paper News"',
+            'name="twitter:description"',
+            'name="twitter:image" content="https://ishaan2006.github.io/paper-news/og-image.png"',
+        ):
+            self.assertIn(snippet, head)
+
+        self.assertIn('<a href="./feed.xml">RSS feed</a>', html)
+
+        style_match = re.search(r"<style>([\s\S]*?)</style>", html)
+        self.assertIsNotNone(style_match)
+        style = style_match.group(1)
+        self.assertIn("color-scheme:light dark", style)
+        self.assertIn("@media(prefers-color-scheme:dark)", style)
+        for token in ("--outer:#11110f", "--page:#181816", "--ink:#ecece6", "--vote:#ff944d", "--focus:#7ab8ff", "--card:#22221f"):
+            self.assertIn(token, style)
+
+    def test_search_abstract_week_export_and_shortcuts(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { VIEWS, validPaper, validDoc, savedValid, parseHash, hashFor, "
+            "matchesQuery, paperRow, render, toggleSave, toBibtex, toLinksList, handleKeydown, active, "
+            "setDoc: d => { doc = d; }, getSaved: () => saved, setSaved: s => { saved = s; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema8_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+
+const makeEl = tag => {
+  const attrs = {};
+  const classes = new Set();
+  const listeners = new Map();
+  const node = {
+    tagName: tag,
+    id: '',
+    get className() { return [...classes].join(' '); },
+    set className(v) {
+      classes.clear();
+      String(v || '').split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+    },
+    textContent: '',
+    href: '',
+    value: '',
+    type: '',
+    selected: false,
+    children: [],
+    parentNode: null,
+    scrolled: null,
+    focused: false,
+    blurred: false,
+    clicked: 0,
+    get childNodes() { return node.children; },
+    get firstChild() { return node.children[0] || null; },
+    classList: {
+      add(...cs) { cs.forEach(c => classes.add(c)); },
+      contains(c) { return classes.has(c); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c); else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    dispatchEvent(ev) {
+      for (const fn of (listeners.get(ev.type) || [])) fn(ev);
+    },
+    click() {
+      node.clicked += 1;
+      node.dispatchEvent({ type: 'click', target: node, preventDefault() {} });
+    },
+    append(...items) {
+      for (const item of items) {
+        const child = typeof item === 'string' ? { textContent: item } : item;
+        if (child && typeof child === 'object') child.parentNode = node;
+        node.children.push(child);
+      }
+    },
+    appendChild(item) { node.append(item); return item; },
+    remove() {},
+    replaceChildren(...items) {
+      node.children = [];
+      node.append(...items);
+    },
+    focus() { node.focused = true; globalThis.document.activeElement = node; },
+    blur() { node.blurred = true; if (globalThis.document.activeElement === node) globalThis.document.activeElement = null; },
+    scrollIntoView(opts) { node.scrolled = opts; },
+    querySelector(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : null;
+      const find = n => {
+        if (!n || typeof n !== 'object') return null;
+        if (sel === '.paper-title a' && n.tagName === 'a' && n.parentNode && n.parentNode.className === 'paper-title') return n;
+        if (cls && ((n.className || '').split(/\s+/).includes(cls) || n.classList?.contains?.(cls))) return n;
+        for (const c of (n.children || [])) {
+          const hit = find(c);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return find(node);
+    },
+  };
+  return node;
+};
+
+const shortcutHelp = makeEl('div');
+shortcutHelp.classList.add('hidden');
+const searchInput = makeEl('input');
+searchInput.id = 'search';
+const searchClear = makeEl('button');
+searchClear.classList.add('hidden');
+const savedActions = makeEl('div');
+savedActions.classList.add('hidden');
+
+const elements = new Map([
+  ['#views', makeEl('nav')],
+  ['#subjects', makeEl('nav')],
+  ['#results', makeEl('ol')],
+  ['#controls', makeEl('div')],
+  ['#notice', makeEl('div')],
+  ['#intro', makeEl('p')],
+  ['#stamp', makeEl('span')],
+  ['#results-heading', makeEl('h1')],
+  ['#brand', makeEl('a')],
+  ['#search', searchInput],
+  ['#search-clear', searchClear],
+  ['#saved-actions', savedActions],
+  ['#shortcut-help', shortcutHelp],
+  ['#shortcut-close', makeEl('button')],
+]);
+
+const docListeners = new Map();
+globalThis.window = { scrollY: 0, innerHeight: 800, addEventListener() {} };
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  activeElement: null,
+  body: makeEl('body'),
+  querySelector: sel => elements.get(sel) || makeEl('div'),
+  querySelectorAll: sel => sel === '#results .paper' ? elements.get('#results').children : [],
+  createElement: tag => makeEl(tag),
+  createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  addEventListener(ev, fn) {
+    if (!docListeners.has(ev)) docListeners.set(ev, []);
+    docListeners.get(ev).push(fn);
+  },
+};
+globalThis.location = { hash: '#hot' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+
+const textOf = node => {
+  if (!node) return '';
+  if (node.children && node.children.length) return node.children.map(textOf).join('');
+  return node.textContent || '';
+};
+const find = (n, pred) => !n ? null : pred(n) ? n : (n.children || []).map(c => find(c, pred)).find(Boolean) || null;
+
+// 1. Abstract validation and More/Less toggle
+const p1Id = '2612.00001';
+const p2Id = 'doi:10.1101/2026.12.13.very.long.doi.suffix.with.punctuation.v2';
+const docCopy = JSON.parse(JSON.stringify(fixture));
+docCopy.papers[p1Id].s2 = null;
+docCopy.papers[p1Id].abstract = 'We study $A^2$ retrieval over large corpora.';
+docCopy.papers[p2Id].s2 = { url: null, citations: 10, influential: 2, tldr: 'Short TLDR summary' };
+docCopy.papers[p2Id].abstract = 'Should stay hidden when TLDR exists.';
+
+assert.strictEqual(ui.validPaper(docCopy.papers[p1Id]), true);
+assert.strictEqual(ui.validPaper({ ...docCopy.papers[p1Id], abstract: 'x'.repeat(401) }), false);
+assert.strictEqual(ui.savedValid({
+  id: p1Id, saved_at: '2026-12-13T10:00:00Z', title: 'T', authors: null,
+  abstract: 'Snippet', subjects: ['cs.IR'], submitted_at: null, code: null, discussion: false,
+}), true);
+assert.strictEqual(ui.savedValid({
+  id: p1Id, saved_at: '2026-12-13T10:00:00Z', title: 'T', authors: null,
+  abstract: 'x'.repeat(401), subjects: ['cs.IR'], submitted_at: null, code: null, discussion: false,
+}), false);
+
+ui.setDoc(docCopy);
+ui.setSaved([]);
+
+const rowNoTldr = ui.paperRow(p1Id, docCopy.views.hot.rows.find(r => r.id === p1Id), 'rank', 1, { view: 'hot', subject: '', page: 1 });
+const moreBtn = find(rowNoTldr, n => n.className === 'more-btn');
+const absP = find(rowNoTldr, n => n.classList?.contains('paper-abstract'));
+assert.ok(moreBtn, 'Expected .more-btn when paper has abstract and no TLDR');
+assert.strictEqual(moreBtn.textContent, 'More');
+assert.strictEqual(moreBtn.getAttribute('aria-expanded'), 'false');
+assert.strictEqual(moreBtn.getAttribute('aria-controls'), `abstract-${p1Id}`);
+assert.ok(absP && absP.id === `abstract-${p1Id}` && absP.classList.contains('hidden'));
+assert.ok(find(absP, n => n.tagName === 'sup'), 'Expected mathText inside abstract');
+moreBtn.click();
+assert.strictEqual(moreBtn.getAttribute('aria-expanded'), 'true');
+assert.strictEqual(moreBtn.textContent, 'Less');
+assert.strictEqual(absP.classList.contains('hidden'), false);
+moreBtn.click();
+assert.strictEqual(moreBtn.getAttribute('aria-expanded'), 'false');
+assert.strictEqual(moreBtn.textContent, 'More');
+assert.strictEqual(absP.classList.contains('hidden'), true);
+
+const rowWithTldr = ui.paperRow(p2Id, { id: p2Id, date: '2026-12-11', kind: 'new' }, 'new', 1, { view: 'new', subject: '', page: 1 });
+assert.strictEqual(find(rowWithTldr, n => n.className === 'more-btn'), null, 'Should not render .more-btn when TLDR exists');
+
+// 2. Search filtering and hash state
+globalThis.location.hash = '#hot';
+assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: '', page: 1 });
+globalThis.location.hash = '#hot+cs.IR+q:retrieval%20ada+p3';
+assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.IR', page: 3, q: 'retrieval ada' });
+assert.strictEqual(ui.hashFor({ view: 'hot', subject: 'cs.IR', page: 2, q: 'c++ graph' }), '#hot+cs.IR+q:c%2B%2B%20graph+p2');
+assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, 'ada retrieval'), true);
+assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, '2612.00001 index'), true);
+assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, 'ada nonexistent'), false);
+
+// Typing in #search updates hash via replaceState and resets page to 1
+globalThis.location.hash = '#hot+p2';
+ui.render();
+searchInput.value = 'ada retrieval';
+searchInput.dispatchEvent({ type: 'input', target: searchInput });
+assert.strictEqual(globalThis.location.hash, '#hot+q:ada%20retrieval');
+assert.strictEqual(elements.get('#results').children.length, 1);
+assert.strictEqual(searchClear.classList.contains('hidden'), false);
+
+// Zero results notice + clear button
+searchInput.value = 'no_such_paper_xyz';
+searchInput.dispatchEvent({ type: 'input', target: searchInput });
+assert.strictEqual(elements.get('#results').children.length, 0);
+assert.ok(textOf(elements.get('#notice')).includes('No papers match this search'));
+searchClear.click();
+assert.strictEqual(globalThis.location.hash, '#hot');
+assert.strictEqual(searchInput.value, '');
+
+// 3. Week view validation and rendering
+assert.ok(ui.VIEWS.includes('week'));
+globalThis.location.hash = '#week';
+ui.render();
+assert.strictEqual(elements.get('#results-heading').textContent, 'Top this week');
+assert.ok(textOf(elements.get('#notice')).includes('Weekly ranking is not available in this build yet.'));
+assert.ok(textOf(elements.get('#notice')).includes('Hot') && textOf(elements.get('#notice')).includes('24h'));
+
+const weekDoc = JSON.parse(JSON.stringify(docCopy));
+weekDoc.views.week = JSON.parse(JSON.stringify(weekDoc.views.hot));
+weekDoc.views.week.baseline = '2026-12-04T16:17:00Z';
+assert.strictEqual(ui.validDoc(weekDoc), true);
+
+const badWeekDoc = JSON.parse(JSON.stringify(weekDoc));
+badWeekDoc.views.week.missing = -1;
+assert.strictEqual(ui.validDoc(badWeekDoc), false);
+
+ui.setDoc(weekDoc);
+ui.render();
+assert.strictEqual(elements.get('#results').children.length, weekDoc.views.week.rows.length);
+
+// 4. Saved export (toBibtex, toLinksList, .saved-actions)
+const saveBtn = find(elements.get('#results').children[0], n => n.className === 'save');
+ui.toggleSave(p1Id, docCopy.papers[p1Id], saveBtn);
+assert.strictEqual(ui.getSaved()[0].abstract, docCopy.papers[p1Id].abstract);
+
+const bib = ui.toBibtex([
+  { ...docCopy.papers[p1Id], id: p1Id, saved_at: '2026-12-13T10:00:00Z' },
+  { ...docCopy.papers['doi:10.1234/journal.not-classified.2026.12.13'], id: 'doi:10.1234/journal.not-classified.2026.12.13', saved_at: '2026-12-13T10:00:00Z' },
+]);
+assert.ok(bib.includes('@misc{reed2026_2612_00001,'), bib);
+assert.ok(bib.includes('title = {{Index \\& Search}}'), bib);
+assert.ok(bib.includes('author = {Ada Reed and Sam Xu}'), bib);
+assert.ok(bib.includes('eprint = {2612.00001}'), bib);
+assert.ok(bib.includes('archivePrefix = {arXiv}'), bib);
+assert.ok(bib.includes('@article{xu2026_10_1234_journal_not_clas,'), bib);
+assert.ok(bib.includes('doi = {10.1234/journal.not-classified.2026.12.13}'), bib);
+assert.ok(bib.includes('journal = {Example Journal}'), bib);
+
+const links = ui.toLinksList([{ ...docCopy.papers[p1Id], id: p1Id }]);
+assert.strictEqual(links, '- [Index & Search](https://arxiv.org/abs/2612.00001)');
+
+globalThis.location.hash = '#saved';
+ui.render();
+assert.strictEqual(savedActions.classList.contains('hidden'), false);
+assert.deepStrictEqual(
+  savedActions.children.filter(c => c.tagName === 'button').map(b => b.textContent),
+  ['Download BibTeX', 'Copy BibTeX', 'Download links', 'Copy links']
+);
+
+// 5. Keyboard shortcuts (j, k, s, m, o, Enter, /, Escape, ?)
+globalThis.location.hash = '#hot';
+ui.setSaved([]);
+ui.render();
+const papersList = elements.get('#results').children;
+assert.ok(papersList.length >= 2);
+
+// ? toggles help
+ui.handleKeydown({ key: '?' });
+assert.strictEqual(shortcutHelp.classList.contains('hidden'), false);
+ui.handleKeydown({ key: '?' });
+assert.strictEqual(shortcutHelp.classList.contains('hidden'), true);
+
+// j/k move selection
+ui.handleKeydown({ key: 'j' });
+assert.strictEqual(papersList[0].classList.contains('is-selected'), true);
+assert.deepStrictEqual(papersList[0].scrolled, { block: 'nearest' });
+ui.handleKeydown({ key: 'j' });
+assert.strictEqual(papersList[0].classList.contains('is-selected'), false);
+assert.strictEqual(papersList[1].classList.contains('is-selected'), true);
+ui.handleKeydown({ key: 'k' });
+assert.strictEqual(papersList[0].classList.contains('is-selected'), true);
+
+// s saves selected, m toggles More abstract, o opens link
+const prevSaved = ui.getSaved().length;
+ui.handleKeydown({ key: 's' });
+assert.strictEqual(ui.getSaved().length, prevSaved + 1);
+ui.handleKeydown({ key: 'm' });
+const abs0 = find(papersList[0], n => n.classList?.contains('paper-abstract'));
+assert.ok(abs0, 'Expected .paper-abstract on first paper');
+assert.strictEqual(abs0.classList.contains('hidden'), false);
+
+const titleLink0 = find(papersList[0], n => n.tagName === 'a' && n.parentNode?.className === 'paper-title');
+const beforeClicks = titleLink0.clicked;
+ui.handleKeydown({ key: 'o' });
+assert.strictEqual(titleLink0.clicked, beforeClicks + 1);
+ui.handleKeydown({ key: 'Enter', target: globalThis.document.body });
+assert.strictEqual(titleLink0.clicked, beforeClicks + 2);
+// Enter on a link/button does not trigger shortcut open
+ui.handleKeydown({ key: 'Enter', target: titleLink0 });
+assert.strictEqual(titleLink0.clicked, beforeClicks + 2);
+
+// Ignore shortcuts when typing in input or with modifiers
+ui.handleKeydown({ key: 'j', ctrlKey: true });
+ui.handleKeydown({ key: 'j', target: searchInput });
+assert.strictEqual(papersList[0].classList.contains('is-selected'), true);
+
+// / focuses search, Escape clears & blurs search
+let prevented = false;
+ui.handleKeydown({ key: '/', preventDefault() { prevented = true; } });
+assert.strictEqual(prevented, true);
+assert.strictEqual(searchInput.focused, true);
+searchInput.value = 'test';
+ui.handleKeydown({ key: 'Escape', target: searchInput });
+assert.strictEqual(searchInput.value, '');
+assert.strictEqual(searchInput.blurred, true);
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)

@@ -15,7 +15,7 @@ import time
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
-from scripts import arxiv, europe_pmc_pilot, paper_ids, preprints, ranking, sources
+from scripts import arxiv, europe_pmc_pilot, feed, paper_ids, preprints, ranking, sources
 from scripts.validation import validate, validate_pair, validate_public, validate_state
 
 LOG = logging.getLogger(__name__)
@@ -86,6 +86,11 @@ def _merge_rss(by_source):
             if (chosen.get("version") or 0) < max(ov, nv):
                 chosen["version"] = max(ov, nv)
             chosen["submitted_at"] = old.get("submitted_at") or item.get("submitted_at")
+            abstract = chosen.get("abstract") or old.get("abstract") or item.get("abstract")
+            if isinstance(abstract, str) and abstract:
+                chosen["abstract"] = abstract
+            else:
+                chosen.pop("abstract", None)
             result[key] = chosen
     return result
 
@@ -162,27 +167,35 @@ def _dated_edition(previous, source, fetch, now):
         return kept, {}, False
 
 
-HISTORY_HOURS = 26
+HISTORY_HOURS = 170
 STORY_SOURCES = {"hn": "points", "lobsters": "points", "bsky": "engagement"}  # source -> the count each story accumulates
 OPENREVIEW_LOOKUPS = 20  # per build; ranked papers are checked at most once per UTC day
 RXIV_REQUESTS = 20  # per server per build, including edition pages and DOI lookups
 
 
 def _story_history(old, source, now):
-    """Previous readings (story ID -> count) of *source* newer than the longest window plus tolerance."""
+    """Previous readings (story ID -> count) of *source*, full within 26h and 4h-bucketed up to 170h."""
     readings = (old or {}).get("history", {}).get(source, [])
-    keep = []
+    full_window = dt.timedelta(hours=26)
+    max_window = dt.timedelta(hours=HISTORY_HOURS)
+    thinned = {}
+    recent = []
     for reading in readings:
         at = _parse_stamp(reading["at"])
-        if at < now and now - at <= dt.timedelta(hours=HISTORY_HOURS):
-            keep.append(copy.deepcopy(reading))
-    return keep
+        age = now - at
+        if at < now and age <= max_window:
+            if age <= full_window:
+                recent.append(copy.deepcopy(reading))
+            else:
+                bucket = int(at.timestamp()) // (4 * 3600)
+                thinned[bucket] = copy.deepcopy(reading)
+    return [thinned[b] for b in sorted(thinned)] + recent
 
 
-def _story_gains(stories_by_paper, history, base, field):
+def _story_gains(stories_by_paper, history, base, field, tolerance=dt.timedelta(hours=1)):
     """Count gained since *base*: stories absent from the baseline reading count from zero
     only if they were posted after it; otherwise their earlier count is unknown and skipped."""
-    near = [r for r in history if abs(_parse_stamp(r["at"]) - base) <= dt.timedelta(hours=1)]
+    near = [r for r in history if abs(_parse_stamp(r["at"]) - base) <= tolerance]
     reading = min(near, key=lambda r: (abs(_parse_stamp(r["at"]) - base), r["at"]))["points"] if near else {}
     cutoff = base.timestamp()
     gains = {}
@@ -201,18 +214,22 @@ def _story_gains(stories_by_paper, history, base, field):
 def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hours):
     """Return DOI papers with positive gains in a publishable ranked window, highest gain first."""
     priorities = {}
-    for name, base_key, hours in (("hot", "Bhot", hot_hours), ("24h", "Bday", 24)):
+    windows = [("hot", "Bhot", hot_hours), ("24h", "Bday", 24)]
+    if selected.get("Bweek") is not None:
+        windows.append(("week", "Bweek", 168))
+    for name, base_key, hours in windows:
         end, base = selected["T"], selected[base_key]
         if end is None or base is None or not ranking.usable(samples, end, base):
             continue
         prior = _previous_view(old, name, hours, end)
         if prior and end < _parse_stamp(prior["as_of"]):
             continue
+        tol = dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1)
         for source, field in STORY_SOURCES.items():
             entries = stories[source]
             if entries is None:
                 continue
-            for key, gain in _story_gains(entries, histories[source], base, field).items():
+            for key, gain in _story_gains(entries, histories[source], base, field, tolerance=tol).items():
                 if key.startswith("doi:"):
                     priorities[key] = max(gain, priorities.get(key, 0))
     return priorities
@@ -309,9 +326,16 @@ def _resolve(ids, fresh_rss, previous, now, preferred_order, get):
             if prior:
                 pv, nv = prior.get("version") or 0, value.get("version") or 0
                 if pv > nv:
+                    fresh_abs = value.get("abstract")
                     value = copy.deepcopy(prior)
+                    if not value.get("abstract") and isinstance(fresh_abs, str) and fresh_abs:
+                        value["abstract"] = fresh_abs
                 else:
                     value["submitted_at"] = prior.get("submitted_at") or value.get("submitted_at")
+                    if not value.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
+                        value["abstract"] = prior["abstract"]
+            if not isinstance(value.get("abstract"), str) or not value.get("abstract"):
+                value.pop("abstract", None)
             output[key] = value
         elif key in old_papers:
             try:
@@ -319,7 +343,10 @@ def _resolve(ids, fresh_rss, previous, now, preferred_order, get):
             except (KeyError, ValueError, TypeError):
                 age = dt.timedelta.max
             if age < dt.timedelta(days=7):
-                output[key] = copy.deepcopy(old_papers[key])
+                cached = copy.deepcopy(old_papers[key])
+                if not isinstance(cached.get("abstract"), str) or not cached.get("abstract"):
+                    cached.pop("abstract", None)
+                output[key] = cached
             else:
                 unresolved.add(key)
         else:
@@ -336,9 +363,16 @@ def _resolve(ids, fresh_rss, previous, now, preferred_order, get):
                 if prior:
                     pv, nv = prior.get("version") or 0, value.get("version") or 0
                     if pv > nv:
+                        fresh_abs = value.get("abstract")
                         value = copy.deepcopy(prior)
+                        if not value.get("abstract") and isinstance(fresh_abs, str) and fresh_abs:
+                            value["abstract"] = fresh_abs
                     else:
                         value["submitted_at"] = prior.get("submitted_at") or value.get("submitted_at")
+                        if not value.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
+                            value["abstract"] = prior["abstract"]
+                if not isinstance(value.get("abstract"), str) or not value.get("abstract"):
+                    value.pop("abstract", None)
                 output[key] = value
                 unresolved.discard(key)
         except (OSError, ValueError) as exc:
@@ -518,14 +552,22 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
     crossref_budget = 30
     for key in sorted(priorities, key=lambda item: (-priorities[item], item)):
         canonical = aliases.get(key, key)
-        if canonical in fresh:
-            result[canonical] = copy.deepcopy(fresh[canonical])
-            continue
         prior = _prior_paper(old, canonical, aliases) or _prior_paper(old, key, aliases)
+        if canonical in fresh:
+            item = copy.deepcopy(fresh[canonical])
+            if not item.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
+                item["abstract"] = prior["abstract"]
+            if not isinstance(item.get("abstract"), str) or not item.get("abstract"):
+                item.pop("abstract", None)
+            result[canonical] = item
+            continue
         if prior:
             try:
                 if now - _parse_stamp(prior["checked_at"]) < dt.timedelta(days=7):
-                    result[canonical] = copy.deepcopy(prior)
+                    cached = copy.deepcopy(prior)
+                    if not isinstance(cached.get("abstract"), str) or not cached.get("abstract"):
+                        cached.pop("abstract", None)
+                    result[canonical] = cached
                     continue
             except (KeyError, TypeError, ValueError):
                 pass
@@ -544,6 +586,10 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
             except (OSError, ValueError) as exc:
                 LOG.warning("optional Crossref lookup failed: %s", exc)
         if paper is not None:
+            if not paper.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
+                paper["abstract"] = prior["abstract"]
+            if not isinstance(paper.get("abstract"), str) or not paper.get("abstract"):
+                paper.pop("abstract", None)
             result[canonical] = paper
             evidence.extend(links)
             if paper.get("source") == "crossref" and not paper.get("subjects"):
@@ -757,10 +803,13 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                          for source, rows in stories.items()}
 
     samples, endpoint_sha = {}, {}
-    selected = {"T": None, "P": None, "Bhot": None, "Bday": None}
+    selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None}
     try:
-        commits = sources.commits(get, now, now - dt.timedelta(hours=30))
-        selected = ranking.select([t for t, _ in commits], now, hot_hours)
+        commits = sources.commits(get, now, now - dt.timedelta(days=7, hours=6))
+        commit_times = [t for t, _ in commits]
+        selected = ranking.select(commit_times, now, hot_hours)
+        week_sel = ranking.select_week(commit_times, now)
+        selected["Bweek"] = week_sel["Bweek"]
         sha_by_time = {t: sha for t, sha in commits}
         stats["selected"] = {
             name: ({"time": _stamp(value), "sha": sha_by_time.get(value)} if value is not None else None)
@@ -778,7 +827,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             raise ValueError("latest archive reading missing or stale")
     except (OSError, ValueError) as exc:
         LOG.warning("archive history unavailable: %s", exc)
-        selected = {"T": None, "P": None, "Bhot": None, "Bday": None}
+        selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None}
 
     doi_priorities = _eligible_doi_candidates(canonical_stories, histories, selected, samples, old, hot_hours)
     hints = {}
@@ -814,12 +863,14 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
 
     provisional, scales = {}, {}
     endpoints = {"hot": (selected["T"], selected["Bhot"]),
-                 "24h": (selected["T"], selected["Bday"])}
+                 "24h": (selected["T"], selected["Bday"]),
+                 "week": (selected["T"], selected["Bweek"])}
+    window_hours = {"hot": hot_hours, "24h": 24, "week": 168}
     for name, (end, base) in endpoints.items():
         if end is None or base is None or end not in samples or base not in samples:
             provisional[name] = None
             continue
-        prior_view = _previous_view(old, name, hot_hours if name == "hot" else 24, now)
+        prior_view = _previous_view(old, name, window_hours[name], now)
         if prior_view and end < _parse_stamp(prior_view["as_of"]):
             # A valid cached view is a monotonic source clock for this window.
             provisional[name] = None
@@ -831,36 +882,41 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         stats["absent_counters"][name] = sum(key not in end_values for key in base_values)
         stats["negative_deltas"][name] = sum(end_values[key] < value for key, value in base_values.items()
                                                if key in end_values)
-        interiors = [t for t in (selected["P"],) if t in samples]
-        if name == "24h" and hot_hours != 24:
-            if selected["Bhot"] in samples:
+        if name == "week":
+            interiors = [t for t in (selected["P"], selected["Bhot"], selected["Bday"]) if t in samples]
+        else:
+            interiors = [t for t in (selected["P"],) if t in samples]
+            if name == "24h" and hot_hours != 24 and selected["Bhot"] in samples:
                 interiors.append(selected["Bhot"])
         hf_rows = ranking.rank(samples, end, base, interiors)
         base_text = _stamp(base)
         stats["short_spans"][name] = sum(row["from"] > base_text for row in hf_rows)
         by_source = {"hf": {aliases.get(row["id"], row["id"]): row["total"] - row["before"] for row in hf_rows}}
+        tol = dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1)
         for source, field in STORY_SOURCES.items():
             if canonical_stories[source] is not None:
-                by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field)
+                by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field, tolerance=tol)
         combined, scales[name] = ranking.combine(by_source)
+        if name == "week":
+            combined = combined[:150]
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
         provisional[name] = [dict(row, hf=detail.get(row["id"])) for row in combined]
         stats["candidates"][name] = len(provisional[name])
 
     positive_order = []
     positions = {}
-    for name in ("hot", "24h"):
+    for name in ("hot", "24h", "week"):
         rows = provisional[name] or []
         for pos, row in enumerate(rows):
             positions[row["id"]] = min(pos, positions.get(row["id"], pos))
     positive_order = sorted(positions, key=lambda key: (positions[key], key))
     ids = set(positive_order)
     retained_ids = set()
-    for feed in feeds.values():
-        ids.update(feed["items"])
-        retained_ids.update(feed["items"])
+    for feed_data in feeds.values():
+        ids.update(feed_data["items"])
+        retained_ids.update(feed_data["items"])
     # A carried view remains a published reference and keeps its prior metadata.
-    for name, hours in (("hot", hot_hours), ("24h", 24)):
+    for name, hours in (("hot", hot_hours), ("24h", 24), ("week", 168)):
         if provisional[name] is None:
             carried = _previous_view(old, name, hours, now)
             if carried:
@@ -885,6 +941,13 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         paper.setdefault("venue", None)
         paper.setdefault("lobsters", None)
         paper.setdefault("retracted", False)
+        abstract = paper.get("abstract")
+        if not isinstance(abstract, str) or not abstract:
+            prior_abs = _prior_paper(old, key, aliases).get("abstract")
+            if isinstance(prior_abs, str) and prior_abs:
+                paper["abstract"] = prior_abs
+            else:
+                paper.pop("abstract", None)
         submitted = paper.get("submitted_at")
         if isinstance(submitted, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", submitted):
             submitted = submitted + "T00:00:00Z"
@@ -897,9 +960,12 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         paper["submitted_at"] = submitted
 
     views = {}
+    has_old_week = isinstance(old, dict) and "week" in (old.get("views") or {})
     for name, (end, base) in endpoints.items():
-        hours = hot_hours if name == "hot" else 24
+        hours = window_hours[name]
         candidate = provisional[name]
+        if name == "week" and candidate is None and not has_old_week:
+            continue
         if candidate is None:
             views[name] = _failed_view(old, name, hours, now)
             stats["views"][name] = {"status": views[name]["status"], "as_of": views[name]["as_of"],
@@ -936,7 +1002,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     # New membership is edition based, never vote based.
     feeds_out = feeds
     new_rows = ranking.new_rows(feeds_out, aliases)
-    referenced = {row["id"] for name in ("hot", "24h") for row in views[name]["rows"]}
+    referenced = {row["id"] for name in ("hot", "24h", "week") if name in views for row in views[name]["rows"]}
     referenced.update(row["id"] for row in new_rows)
     papers = {key: papers[key] for key in sorted(referenced) if key in papers}
     _retractions(papers, get, old)
@@ -974,17 +1040,20 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             # shortcut: history rides in the public artifact (~100 KB); split it out if payload matters
             histories[source].append({"at": _stamp(now), "points": {
                 story["id"]: story[field] for entries in stories[source].values() for story in entries}})
-    ranked_order = [row["id"] for name in ("hot", "24h") for row in views[name]["rows"] if row["id"] in papers]
+    ranked_order = [row["id"] for name in ("hot", "24h", "week") if name in views for row in views[name]["rows"] if row["id"] in papers]
     _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get, aliases)
     _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post, alias_evidence, aliases)
 
+    doc_views = {"hot": views["hot"], "24h": views["24h"]}
+    if "week" in views:
+        doc_views["week"] = views["week"]
+    doc_views["new"] = {"feeds": feeds_out, "rows": new_rows}
     doc = {"schema": 8, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
            "weights": dict(ranking.WEIGHTS), "history": histories,
            "aliases": aliases, "alias_evidence": alias_evidence, "alias_conflicts": alias_conflicts,
            "papers": papers,
-           "views": {"hot": views["hot"], "24h": views["24h"],
-                     "new": {"feeds": feeds_out, "rows": new_rows}}}
+           "views": doc_views}
     if old is None:
         if any(doc["views"][name]["status"] not in ("ok", "partial")
                or doc["views"][name]["as_of"] is None for name in ("hot", "24h")):
@@ -994,9 +1063,9 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                    for feed in feeds_out.values()):
             raise ValueError("cold start requires at least one nonempty New edition")
     # Drop rows whose metadata is unavailable; this also protects the exact union invariant.
-    for name in ("hot", "24h"):
-        view = doc["views"][name]
-        if view["rows"]:
+    for name in ("hot", "24h", "week"):
+        view = doc["views"].get(name)
+        if view and view["rows"]:
             view["rows"] = [r for r in view["rows"] if r["id"] in papers]
     validate(doc)
     return doc
@@ -1232,6 +1301,24 @@ def _atomic_write_pair(out_path, state_path, public_doc, state_doc):
                 except FileNotFoundError: pass
 
 
+def _atomic_write_bytes(path, payload):
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent, prefix="." + destination.name + ".", suffix=".tmp", delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, destination)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try: tmp.unlink()
+            except FileNotFoundError: pass
+
+
 def main(argv=None):
     global _DEFER_BUILD_SUMMARY, _LAST_BUILD_SUMMARY
     parser = argparse.ArgumentParser(prog="python -m scripts.update")
@@ -1240,13 +1327,14 @@ def main(argv=None):
     modes.add_argument("--check", metavar="FILE")
     modes.add_argument("--out", metavar="FILE")
     parser.add_argument("--state-out", metavar="FILE")
+    parser.add_argument("--feed-out", metavar="FILE")
     parser.add_argument("--prev")
     parser.add_argument("--prev-state")
     parser.add_argument("--state", metavar="FILE")
     parser.add_argument("--allow-quiet-start", action="store_true", help="allow a first build while every arXiv feed is quiet")
     args = parser.parse_args(argv)
-    if (args.prev or args.prev_state or args.state_out or args.allow_quiet_start) and not args.out:
-        parser.error("--prev, --prev-state, --state-out and --allow-quiet-start are valid only with --out")
+    if (args.prev or args.prev_state or args.state_out or args.feed_out or args.allow_quiet_start) and not args.out:
+        parser.error("--prev, --prev-state, --state-out, --feed-out and --allow-quiet-start are valid only with --out")
     if args.state and not args.check:
         parser.error("--state is valid only with --check")
     logging.basicConfig(level=logging.INFO, stream=__import__("sys").stderr,
@@ -1288,7 +1376,10 @@ def main(argv=None):
                     allow_quiet_start=args.allow_quiet_start, post=sources.post)
         public_doc, state_doc = split_artifact(doc)
         state_out = args.state_out or _default_state_path(args.out)
+        feed_out = args.feed_out or (Path(args.out).with_name("feed.xml") if Path(args.out).name == "data.json" else None)
         _atomic_write_pair(args.out, state_out, public_doc, state_doc)
+        if feed_out is not None:
+            _atomic_write_bytes(feed_out, feed.render_rss(public_doc))
         if _LAST_BUILD_SUMMARY is not None:
             _LAST_BUILD_SUMMARY["written"] = True
             _LAST_BUILD_SUMMARY["output_bytes"] = len(_serialize_json(public_doc))

@@ -131,7 +131,11 @@ class OptionalSourceTests(unittest.TestCase):
         metadata, evidence = sources.fetch_crossref(get, "doi:10.1234/journal", now)
         self.assertEqual(metadata["source"], "crossref")
         self.assertEqual(metadata["page"], "https://doi.org/10.1234/journal")
+        self.assertNotIn("abstract", metadata)
         self.assertEqual(evidence, [("doi:10.1101/2026.01.01.123456", "doi:10.1234/journal")])
+        record["abstract"] = "<jats:title>Abstract</jats:title><jats:p>First sentence!  Second sentence? Third.</jats:p>"
+        meta_abs, _ = sources.fetch_crossref(get, "doi:10.1234/journal", now)
+        self.assertEqual(meta_abs["abstract"], "First sentence! Second sentence?")
         record["type"] = "news-article"
         self.assertEqual(sources.fetch_crossref(get, "doi:10.1234/journal", now), (None, []))
 
@@ -366,6 +370,16 @@ class OptionalSourceTests(unittest.TestCase):
         self.assertEqual(metadata[key]["page"], "https://osf.io/preprints/psyarxiv/abc12/")
         self.assertEqual(metadata[key]["pdf"], "https://osf.io/download/abc12/")
         self.assertFalse(metadata[key]["retracted"])
+        self.assertNotIn("abstract", metadata[key])
+
+        def get_with_desc(url):
+            row = item("10.31234/osf.io/desc1", "With Abstract", "2026-12-12T10:00:00Z")
+            row["attributes"]["description"] = "<p>First sentence. Second sentence.</p> Third sentence."
+            return 200, {}, json.dumps({"data": [row]}).encode()
+
+        _, _, _, meta_with_desc = sources.fetch_osf_preprints(get_with_desc, now)
+        self.assertEqual(meta_with_desc["doi:10.31234/osf.io/desc1"]["abstract"],
+                         "First sentence. Second sentence.")
         with self.assertRaises(OSError):
             sources.fetch_osf_preprints(lambda _url: (503, {}, b""), now)
 

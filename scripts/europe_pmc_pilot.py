@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import urllib.parse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 LOG = logging.getLogger(__name__)
 API = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
@@ -231,9 +231,9 @@ def _epmc_subjects(row):
     return sorted(subjects)
 
 
-def fetch_epmc_feed(get, day_str, now, *, max_pages=3, max_items=150):
+def fetch_epmc_feed(get, day_str, now, *, max_pages=5, max_items=150, lookback_days=2):
     """Fetch Europe PMC Research Square & Preprints.org preprints for day_str."""
-    from scripts.paper_ids import doi_key, paper_fields
+    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
     try:
         if not isinstance(day_str, str) or date.fromisoformat(day_str).isoformat() != day_str:
             raise ValueError
@@ -244,10 +244,17 @@ def fetch_epmc_feed(get, day_str, now, *, max_pages=3, max_items=150):
         raise ValueError("now must be timezone-aware")
     if max_pages < 1 or max_items < 1:
         raise ValueError("max_pages and max_items must be positive")
+    if isinstance(lookback_days, bool) or not isinstance(lookback_days, int) or lookback_days < 0:
+        raise ValueError("lookback_days must be a non-negative integer")
 
     today = now.astimezone(timezone.utc).date()
     stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-    query = (f'SRC:PPR AND FIRST_PDATE:{day_str} '
+    if lookback_days > 0:
+        start_day = (parsed_day - timedelta(days=lookback_days)).isoformat()
+        date_filter = f"FIRST_PDATE:[{start_day} TO {day_str}]"
+    else:
+        date_filter = f"FIRST_PDATE:{day_str}"
+    query = (f'SRC:PPR AND {date_filter} '
              'AND (PUBLISHER:"Research Square" OR PUBLISHER:"Preprints.org")')
     cursor, visited, page_fingerprints = "*", set(), set()
     total, consumed, complete, capped = None, 0, False, False
@@ -322,7 +329,7 @@ def fetch_epmc_feed(get, day_str, now, *, max_pages=3, max_items=150):
                 submitted_at = f"{day_iso}T00:00:00Z" if pub_day <= today else None
                 items[key] = "new"
                 dates[key] = day_iso
-                metadata[key] = {
+                meta = {
                     "title": title,
                     "authors": _epmc_authors(row),
                     "subjects": subjects,
@@ -337,6 +344,10 @@ def fetch_epmc_feed(get, day_str, now, *, max_pages=3, max_items=150):
                     "venue": venue,
                     "retracted": False,
                 }
+                snippet = abstract_snippet(row.get("abstractText"))
+                if snippet is not None:
+                    meta["abstract"] = snippet
+                metadata[key] = meta
                 if len(metadata) >= max_items and consumed < total:
                     capped = True
                     break

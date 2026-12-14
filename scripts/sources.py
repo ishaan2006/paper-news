@@ -581,7 +581,7 @@ def fetch_s2(post_json, ids, *, evidence=None):
 
 def fetch_crossref(get, key, now):
     """Fetch verified Crossref journal/proceedings metadata and explicit preprint relations."""
-    from scripts.paper_ids import doi_key, paper_fields
+    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
     if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
         raise ValueError("Crossref requires a canonical DOI key")
     doi = key[4:]
@@ -637,6 +637,9 @@ def fetch_crossref(get, key, now):
                 "version": None, "submitted_at": submitted, "checked_at": stamp, "code": None,
                 "source": "crossref", "page": page, "pdf": pdf,
                 "fields": paper_fields(subjects), "venue": venue}
+    snippet = abstract_snippet(message.get("abstract"))
+    if snippet is not None:
+        metadata["abstract"] = snippet
     evidence = []
     relations = message.get("relation")
     if isinstance(relations, dict):
@@ -767,7 +770,7 @@ def _osf_subjects(raw):
 
 def fetch_osf_preprints(get, now):
     """Fetch recent OSF preprints across configured providers, capped at 60 items."""
-    from scripts.paper_ids import doi_key, paper_fields
+    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
     today = now.astimezone(timezone.utc).date()
     oldest_day = today - timedelta(days=2)
     stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -834,6 +837,9 @@ def fetch_osf_preprints(get, now):
                 "venue": _OSF_LABELS.get(prov, prov),
                 "retracted": False,
             }
+            snippet = abstract_snippet(attrs.get("description"))
+            if snippet is not None:
+                metadata["abstract"] = snippet
             collected[key] = (pub_day.isoformat(), metadata)
     if not succeeded:
         raise OSError("all OSF preprint queries failed")

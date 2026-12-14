@@ -156,6 +156,23 @@ class PreprintTests(unittest.TestCase):
         self.assertEqual(quiet_papers, {})
         self.assertEqual(quiet_evidence, [])
 
+    def test_extracts_abstract_when_present_and_omits_when_empty(self):
+        with_abs = record("10.1101/2026.12.13.000010", "2026-12-13")
+        with_abs["abstract"] = "<jats:p>Dr. Smith studied Eq. 1. Second sentence. Third.</jats:p>"
+        empty_abs = record("10.1101/2026.12.13.000011", "2026-12-13")
+        empty_abs["abstract"] = "   "
+        no_abs = record("10.1101/2026.12.13.000012", "2026-12-13")
+
+        _ed, papers, _ev = fetch_rxiv(lambda _url: (200, {}, response([with_abs, empty_abs, no_abs])), "biorxiv", NOW)
+        self.assertEqual(papers["doi:10.1101/2026.12.13.000010"]["abstract"],
+                         "Dr. Smith studied Eq. 1. Second sentence.")
+        self.assertNotIn("abstract", papers["doi:10.1101/2026.12.13.000011"])
+        self.assertNotIn("abstract", papers["doi:10.1101/2026.12.13.000012"])
+
+        meta, _ = lookup_rxiv(lambda _url: (200, {}, response([with_abs])),
+                              "biorxiv", "doi:10.1101/2026.12.13.000010", NOW)
+        self.assertEqual(meta["abstract"], "Dr. Smith studied Eq. 1. Second sentence.")
+
 
 if __name__ == "__main__":
     unittest.main()

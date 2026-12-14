@@ -8,6 +8,8 @@ from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 
+from scripts.paper_ids import abstract_snippet
+
 _ARXIV = "http://arxiv.org/schemas/atom"
 _DC = "http://purl.org/dc/elements/1.1/"
 _ATOM = "http://www.w3.org/2005/Atom"
@@ -50,6 +52,12 @@ def identity(raw):
 
 def _text(value):
     return " ".join((value or "").split())
+
+
+def _node_text(node):
+    if node is None:
+        return None
+    return " ".join(node.itertext()) if len(node) else node.text
 
 
 def _xml(body):
@@ -101,11 +109,14 @@ def _subjects(values):
     return sorted({v for v in values if SUBJECT.fullmatch(v)})
 
 
-def _paper(title, authors, subjects, version, submitted_at, now):
-    return {"title": _text(title), "authors": _text(authors), "subjects": subjects,
-            "version": version, "submitted_at": submitted_at,
-            "checked_at": now.astimezone(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "code": None}
+def _paper(title, authors, subjects, version, submitted_at, now, abstract=None):
+    paper = {"title": _text(title), "authors": _text(authors), "subjects": subjects,
+             "version": version, "submitted_at": submitted_at,
+             "checked_at": now.astimezone(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "code": None}
+    if abstract is not None:
+        paper["abstract"] = abstract
+    return paper
 
 
 def parse_rss(body, source, now):
@@ -157,7 +168,8 @@ def parse_rss(body, source, now):
         if kind in {"new", "cross"}:
             items[key] = "new" if items.get(key) == "new" or kind == "new" else "cross"
         creator = item.findtext(f"{{{_DC}}}creator") or ""
-        paper = _paper(title, creator, subjects, version, None, now)
+        abstract = abstract_snippet(_node_text(item.find("description")))
+        paper = _paper(title, creator, subjects, version, None, now, abstract=abstract)
         prior = papers.get(key)
         if prior is None or (version or 0) > (prior["version"] or 0):
             papers[key] = paper
@@ -194,7 +206,8 @@ def parse_atom(body, requested_ids, now):
             continue
         published_node = entry.findtext(f"{{{_ATOM}}}published")
         submitted = _iso(published_node) if published_node else None
-        papers[key] = _paper(title, ", ".join(names), _subjects(valid_categories), version, submitted, now)
+        abstract = abstract_snippet(_node_text(entry.find(f"{{{_ATOM}}}summary")))
+        papers[key] = _paper(title, ", ".join(names), _subjects(valid_categories), version, submitted, now, abstract=abstract)
     return papers
 
 
