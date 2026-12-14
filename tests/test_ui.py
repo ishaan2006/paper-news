@@ -479,8 +479,8 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
     def test_cs_and_tech_filter_row_and_subject_matching(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
         self.assertIn(".filter-row{", html)
-        self.assertIn(".subjects a{min-height:44px;display:inline-flex;align-items:center}", html)
-        self.assertIn(".subjects select{min-height:44px}", html)
+        self.assertIn(".subjects a{min-height:36px;display:inline-flex;align-items:center}", html)
+        self.assertIn(".subjects select{min-height:44px", html)
 
         node = shutil.which("node")
         if not node:
@@ -631,14 +631,16 @@ for (const [hash, expectedActiveLabel] of [
 
   const [fieldsRow, csRow, focusRow, moreRow] = subjectsNav.children;
   assert.strictEqual(fieldsRow.children[0].textContent, 'Fields:');
+  const fieldsOptions = fieldsRow.children[1];
   assert.deepStrictEqual(
-    fieldsRow.children.slice(1).map(a => a.textContent),
+    fieldsOptions.children.map(a => a.textContent),
     ['All', ...ui.FIELDS.map(f => f[0])]
   );
 
   assert.strictEqual(csRow.children[0].textContent, 'CS & Tech:');
+  const csOptions = csRow.children[1];
   assert.deepStrictEqual(
-    csRow.children.slice(1).map(a => [a.textContent, a.href]),
+    csOptions.children.map(a => [a.textContent, a.href]),
     [
       ['CS', '#hot+cs'],
       ['AI', '#hot+cs.AI'],
@@ -655,8 +657,9 @@ for (const [hash, expectedActiveLabel] of [
   );
 
   assert.strictEqual(focusRow.children[0].textContent, 'Focus:');
+  const focusOptions = focusRow.children[1];
   assert.deepStrictEqual(
-    focusRow.children.slice(1).map(a => [a.textContent, a.href]),
+    focusOptions.children.map(a => [a.textContent, a.href]),
     [
       ['ML Interp', '#hot+focus%3Ainterp'],
       ['Neurobio', '#hot+focus%3Aneuro'],
@@ -664,15 +667,16 @@ for (const [hash, expectedActiveLabel] of [
   );
 
   assert.strictEqual(moreRow.children[0].textContent, 'More:');
+  const moreOptions = moreRow.children[1];
   assert.deepStrictEqual(
-    moreRow.children.slice(1, 6).map(a => a.textContent),
+    moreOptions.children.slice(0, 5).map(a => a.textContent),
     ['Math', 'Stats', 'Quantum', 'Astro', 'Bio']
   );
-  const selectLabel = moreRow.children[6];
+  const selectLabel = moreOptions.children[5];
   assert.strictEqual(selectLabel.tagName, 'label');
   assert.ok(selectLabel.children.some(c => c.tagName === 'select' && c.getAttribute('aria-label') === 'More subjects'));
 
-  const allLinks = [...fieldsRow.children, ...csRow.children, ...focusRow.children, ...moreRow.children].filter(c => c.tagName === 'a');
+  const allLinks = [...fieldsOptions.children, ...csOptions.children, ...focusOptions.children, ...moreOptions.children].filter(c => c.tagName === 'a');
   const activeLinks = allLinks.filter(a => a.classList.contains('active'));
   assert.strictEqual(activeLinks.length, 1);
   assert.strictEqual(activeLinks[0].textContent, expectedActiveLabel);
@@ -1533,7 +1537,7 @@ assert.ok(noticeLinks.includes('New') && noticeLinks.includes('Hot'), `Expected 
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
-    def test_views_nav_wrapping_and_underline_offset(self):
+    def test_views_nav_compact_responsive_layout(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
         style_match = re.search(r"<style>([\s\S]*?)</style>", html)
         self.assertIsNotNone(style_match)
@@ -1565,21 +1569,17 @@ assert.ok(noticeLinks.includes('New') && noticeLinks.includes('Hot'), `Expected 
             return float(m.group(1))
 
         views_base = rule_body(base_css, ".views")
-        self.assertIn("flex-wrap:wrap", views_base)
-        self.assertNotIn("align-self:stretch", views_base)
+        self.assertIn("flex-wrap:nowrap", views_base)
+        self.assertIn("gap:3px", views_base)
 
         views_link_base = rule_body(base_css, ".views a")
-        base_pad_bottom = padding_bottom_px(views_link_base)
-        self.assertGreater(base_pad_bottom, 0.0)
-        base_after_bottom = bottom_px(rule_body(base_css, ".views a.active::after"))
-        self.assertLess(base_after_bottom, base_pad_bottom)
+        self.assertIn("border-radius:6px", views_link_base)
+        base_active = rule_body(base_css, ".views a.active")
+        self.assertIn("background:#2a1d14", base_active)
+        self.assertIn("color:#fff", base_active)
 
         views_mobile = rule_body(mobile_css, ".views")
-        self.assertIn("flex-wrap:wrap", views_mobile)
+        self.assertIn("overflow-x:auto", views_mobile)
+        self.assertIn("flex-basis:100%", views_mobile)
 
-        views_link_mobile = rule_body(mobile_css, ".views a")
-        self.assertIn("min-height:44px", views_link_mobile)
-        mobile_pad_bottom = padding_bottom_px(views_link_mobile)
-        self.assertGreater(mobile_pad_bottom, 0.0)
-        mobile_after_bottom = bottom_px(rule_body(mobile_css, ".views a.active::after"))
-        self.assertLess(mobile_after_bottom, mobile_pad_bottom)
+        subjects_mobile = rule_body(mobile_css, ".subjects")
