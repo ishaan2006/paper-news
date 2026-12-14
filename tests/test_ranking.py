@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from scripts.ranking import new_rows, rank, select, select_range, select_week, usable
+from scripts.ranking import new_rows, rank, select, select_range, select_week, usable, weights_for_view
 
 
 UTC = timezone.utc
@@ -127,6 +127,12 @@ class RankingTests(unittest.TestCase):
 
 
 class WeightedScoreTests(unittest.TestCase):
+    def test_long_range_views_use_only_the_year_long_source(self):
+        self.assertEqual(weights_for_view("week"), {"hf": 1.0, "hn": 0.8, "lobsters": 0.6, "bsky": 0.5})
+        for name in ("month", "3month", "6month", "year"):
+            with self.subTest(view=name):
+                self.assertEqual(weights_for_view(name), {"hf": 1.0})
+
     def test_scale_is_p90_with_floor(self):
         from scripts.ranking import scale
         self.assertEqual(scale(range(1, 11), 1), 9)

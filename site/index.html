@@ -53,8 +53,8 @@ body{background:var(--outer);color:var(--ink);font-family:-apple-system,BlinkMac
 .subjects a{color:var(--muted);font-size:12.5px;text-decoration:none;padding:5px 7px;border:1px solid transparent;border-radius:5px;white-space:nowrap}
 .subjects a:hover{color:var(--ink);background:var(--selected-bg);border-color:var(--tagline)}
 .subjects a.active{color:var(--ink);font-weight:750;background:var(--saved-bg);border-color:var(--saved-border)}
-.subjects label{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px;max-width:100%;min-width:0}
-.subjects select{font:inherit;font-size:12.5px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:5px;padding:5px 28px 5px 8px;max-width:220px;min-width:150px;cursor:pointer}
+.subjects label{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px;max-width:100%;min-width:0;flex:none;white-space:nowrap}
+.subjects select{font:inherit;font-size:12.5px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:5px;padding:5px 28px 5px 8px;max-width:220px;min-width:150px;flex:none;cursor:pointer}
 .subjects select:hover{border-color:var(--border-hover)}
 .search-bar{display:flex;align-items:center;gap:8px;margin:12px 0 0}
 .search-bar input{flex:1 1 260px;max-width:440px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:5px;padding:6px 10px;min-width:0}
@@ -772,10 +772,10 @@ footer p{max-width:70ch;margin:6px 0}
     $('#intro').textContent = s.view === 'hot' ? `Ranked by attention gained in about ${doc?.hot_hours || 6}h on Hugging Face, Hacker News, Lobste.rs and Bluesky.`
       : s.view === '24h' ? 'Ranked by attention gained in 24h on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'week' ? 'Ranked by attention gained over 7 days on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
-      : s.view === 'month' ? 'Ranked by attention gained over 30 days on Hugging Face and available discussion sources.'
-      : s.view === '3month' ? 'Ranked by attention gained over 90 days on Hugging Face and available discussion sources.'
-      : s.view === '6month' ? 'Ranked by attention gained over 180 days on Hugging Face and available discussion sources.'
-      : s.view === 'year' ? 'Ranked by attention gained over 365 days on Hugging Face and available discussion sources.'
+      : s.view === 'month' ? 'Ranked by Hugging Face vote gains over 30 days.'
+      : s.view === '3month' ? 'Ranked by Hugging Face vote gains over 90 days.'
+      : s.view === '6month' ? 'Ranked by Hugging Face vote gains over 180 days.'
+      : s.view === 'year' ? 'Ranked by Hugging Face vote gains over 365 days.'
       : s.view === 'new' ? 'Latest announcements across all available sources.'
       : s.view === 'interp' ? 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.'
       : 'Papers saved in this browser.';

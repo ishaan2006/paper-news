@@ -40,14 +40,14 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 <table>
   <tr>
     <td width="68%" valign="top">
-      <img src="docs/assets/preview-desktop.png" alt="Paper News desktop 24h view showing circular logo, Fields and CS &amp; Tech filter bars, and Semantic Scholar TLDRs" width="100%">
+      <img src="docs/assets/preview-desktop.png" alt="Paper News desktop view showing compact ranked tabs, field and topic filters, search, and research papers" width="100%">
     </td>
     <td width="32%" valign="top">
-      <img src="docs/assets/preview-mobile.png" alt="Paper News mobile Hot view at 390px width" width="100%">
+      <img src="docs/assets/preview-mobile.png" alt="Paper News mobile view at 390px width showing compact navigation and horizontally usable filter controls" width="100%">
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Desktop (1280px)</strong> · 24h view, field &amp; CS/ML/Cyber bars, TLDRs</sub></td>
+    <td align="center"><sub><strong>Desktop (1280px)</strong> · Ranked tabs, field and topic filters, search, TLDRs</sub></td>
     <td align="center"><sub><strong>Mobile (390px)</strong> · Responsive zero-overflow layout</sub></td>
   </tr>
 </table>
@@ -61,10 +61,10 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **Hot** | Papers with measured HF vote, HN point, Lobste.rs point, or Bluesky reaction gains (arXiv & DOI) | Weighted multi-source score (~6h window) |
 | **24h** | Same sources, independently measured over a full day | Weighted multi-source score (24h window) |
 | **Week** | Top movers measured over 7 days from rolling archive and story history | Weighted multi-source score (7-day window) |
-| **Month** | Top movers measured over a 30-day archive baseline | Weighted HF-led score (30-day window) |
-| **3 Months** | Top movers measured over a 90-day archive baseline | Weighted HF-led score (90-day window) |
-| **6 Months** | Top movers measured over a 180-day archive baseline | Weighted HF-led score (180-day window) |
-| **Year** | Top movers measured over a 365-day archive baseline | Weighted HF-led score (365-day window) |
+| **Month** | Top movers measured over a 30-day archive baseline | HF vote gains (30-day window) |
+| **3 Months** | Top movers measured over a 90-day archive baseline | HF vote gains (90-day window) |
+| **6 Months** | Top movers measured over a 180-day archive baseline | HF vote gains (180-day window) |
+| **Year** | Top movers measured over a 365-day archive baseline | HF vote gains (365-day window) |
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
 | **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across ranked views and New | Ranked views → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
@@ -82,7 +82,7 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 
 ## Architecture
 
-Each hourly build gathers independent feeds and attention readings, consolidates verified identities, scores window gains, and atomically writes a generation-matched public/state pair (`data.json` + `state.json`) alongside `feed.xml`.
+Each hourly build gathers independent feeds and attention readings, paginates the Hugging Face snapshot history back to one year, consolidates verified identities, scores every available window, and atomically writes a generation-matched public/state pair (`data.json` + `state.json`) alongside `feed.xml`.
 
 ```mermaid
 %%{init: {
@@ -123,7 +123,7 @@ flowchart LR
 
 ## How Ranking Works
 
-Each source's gain inside the window is normalized relative to that source's 90th-percentile mover and summed:
+Hot, 24h, and Week combine source gains measured within their windows, normalized relative to each source's 90th-percentile mover:
 
 ```text
 score    = Σ  weight[s] · log(1 + gain[s]) / log(1 + scale[s])
@@ -143,12 +143,13 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 
 - **Log-scaled & multi-source:** A single viral spike cannot swamp everything, and papers rising across multiple communities outrank single-source spikes.
 - **Self-verifying:** Every ranked row publishes its raw `gains`, and each view publishes its `scales`, so `--check` recomputes and verifies every score.
+- **Long-range views:** Month, 3 Months, 6 Months, and Year use HF vote gains only. HF has archive snapshots across the full year; HN, Lobste.rs, and Bluesky readings are retained for only about 170 hours, too short to measure those windows honestly.
 
 <details>
 <summary><strong>Deep dive: HF intervals, HN/Lobste.rs/Bluesky baselines, paper identity &amp; coverage biases</strong></summary>
 
-- **HF gains & shorter intervals:** Each build selects real archive revisions (`T` within 3h, optional interior `P` within 2h of `T`, and baselines near 6h / 24h). Gain is `total(T) - count(earliest reading)`. If a paper appears only at an interior reading, its actual span (e.g. `+7 HF votes in 1h`) is labeled **Shorter history**. If fewer than 90% of baseline papers exist at `T`, the prior view is carried untouched.
-- **HN, Lobste.rs and Bluesky gains:** A story or post's gain is `current - stored reading nearest baseline`. If absent from the baseline reading, only stories/posts created strictly *after* the baseline count from zero; older posts are skipped so pre-window popularity never leaks in.
+- **HF gains & longer intervals:** Each build selects real archive revisions (`T` within 3h, optional interior `P` within 2h of `T`, and baselines near 6h / 24h / 7d / 30d / 90d / 180d / 365d). Gain is `total(T) - count(earliest reading)`. Longer baselines are selected only when a matching archive snapshot and at least 90% of its paper IDs remain available at `T`.
+- **HN, Lobste.rs and Bluesky gains:** For Hot, 24h, and Week, a story or post's gain is `current - stored reading nearest baseline`. If absent from the baseline reading, only stories/posts created strictly *after* the baseline count from zero; older posts are skipped so pre-window popularity never leaks in. These sources are excluded from Month–Year because their stored readings do not span those baselines.
 - **Paper identity & aliases:** arXiv papers keep bare IDs (`2612.00001`); other works use `doi:<lowercase DOI>` (with `10.48550/arXiv.*` mapped back to bare arXiv IDs). Identities are merged only on explicit source assertions (bioRxiv/medRxiv `published` DOI, Crossref preprint relations, or Semantic Scholar external IDs) and grouped *before* computing gains and scales.
 - **Coverage biases:** HF Daily Papers concentrates in AI/ML (`cs`); HN overlaps little with HF (14 of 73 HN arXiv links on 13 Dec were HF-tracked) and surfaces broader technical/physics/bio links; Lobste.rs adds computing, security, science and AI discussion; Bluesky adds broad preprint and journal discovery. New covers arXiv plus five preprint/journal feeds, not every server.
 - **Integrity badge:** Each DOI paper carries a boolean `retracted` field sourced from OpenAlex. It never changes ranking; it only warns readers when a work has been retracted.
@@ -222,7 +223,7 @@ Measured 29 Nov – 13 Dec 2026: **99.7%** tick availability, **99.85%** metadat
 
 | Source | Role | Per-build budget |
 |---|---|---|
-| [HF Daily Papers Stats](https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats) | Counter history commits (`T`, `P`, `Bhot`, `Bday`) | ≤ 30 Hub calls |
+| [HF Daily Papers Stats](https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats) | Counter history commits (`T`, `P`, Hot, 24h, Week, Month, 3 Months, 6 Months, Year) | ≤ 350 Hub calls |
 | `rss.arxiv.org/rss/{archive}` | New announcements across all 20 archives | 20 feeds (serialized ≥ 3s apart) |
 | `export.arxiv.org/api/query` | Missing metadata for arXiv movers | ≤ 25 Atom batches (≤ 60 total arXiv calls) |
 | [bioRxiv / medRxiv API](https://api.biorxiv.org/) | First postings (`New`) & preprint DOI metadata | ≤ 20 calls per server |

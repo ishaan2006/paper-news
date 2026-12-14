@@ -18,6 +18,36 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(validate(doc))
         self.assertEqual(doc, before)
 
+    def test_long_range_views_reject_short_history_sources(self):
+        from datetime import datetime, timedelta, timezone
+        from scripts.ranking import score
+
+        doc = copy.deepcopy(FIXTURE)
+        as_of = datetime.strptime(doc["views"]["hot"]["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        paper_id = "2612.00001"
+        baseline = (as_of - timedelta(hours=720)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        doc["views"]["month"] = {
+            "status": "ok",
+            "as_of": doc["views"]["hot"]["as_of"],
+            "baseline": baseline,
+            "missing": 0,
+            "rows": [{
+                "id": paper_id,
+                "score": 1.0,
+                "gains": {"hf": 20},
+                "hf": {"from": baseline, "before": 5, "total": 25},
+            }],
+            "scales": {"hf": 20},
+        }
+        validate(doc)
+
+        doc["views"]["month"]["rows"][0]["gains"]["hn"] = 20
+        doc["views"]["month"]["rows"][0]["score"] = score(
+            doc["views"]["month"]["rows"][0]["gains"], {"hf": 20, "hn": 20}, doc["weights"])
+        doc["views"]["month"]["scales"]["hn"] = 20
+        with self.assertRaises(ValueError):
+            validate(doc)
+
     def test_u08_rejections(self):
         mutations = []
 

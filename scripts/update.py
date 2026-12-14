@@ -217,14 +217,6 @@ def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hou
     windows = [("hot", "Bhot", hot_hours), ("24h", "Bday", 24)]
     if selected.get("Bweek") is not None:
         windows.append(("week", "Bweek", 168))
-    for name, base_key, hours in (
-        ("month", "Bmonth", 720),
-        ("3month", "B3month", 2160),
-        ("6month", "B6month", 4320),
-        ("year", "Byear", 8760),
-    ):
-        if selected.get(base_key) is not None:
-            windows.append((name, base_key, hours))
     for name, base_key, hours in windows:
         end, base = selected["T"], selected[base_key]
         if end is None or base is None or not ranking.usable(samples, end, base):
@@ -235,6 +227,8 @@ def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hou
         tol = dt.timedelta(hours=24) if name in ("month", "3month", "6month", "year") else (
             dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1))
         for source, field in STORY_SOURCES.items():
+            if source not in ranking.weights_for_view(name):
+                continue
             entries = stories[source]
             if entries is None:
                 continue
@@ -938,9 +932,9 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         tol = dt.timedelta(hours=24) if name in ("month", "3month", "6month", "year") else (
             dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1))
         for source, field in STORY_SOURCES.items():
-            if canonical_stories[source] is not None:
+            if source in ranking.weights_for_view(name) and canonical_stories[source] is not None:
                 by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field, tolerance=tol)
-        combined, scales[name] = ranking.combine(by_source)
+        combined, scales[name] = ranking.combine(by_source, weights=ranking.weights_for_view(name))
         if name in ("week", "month", "3month", "6month", "year"):
             combined = combined[:150]
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
