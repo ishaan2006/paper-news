@@ -26,7 +26,7 @@
 
 ---
 
-Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics, and a retraction-integrity badge.
+Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics and author IDs, and a retraction-integrity badge.
 
 - **Zero dependencies:** Python 3.12+ standard library only—no `pip install`, no `npm`, no build step.
 - **Static & self-contained:** One static [`site/index.html`](site/index.html) client reading a validated public `data.json`, paired with a companion `state.json` and an RSS 2.0 `feed.xml` for Hot and New.
@@ -68,12 +68,14 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
 | **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across ranked views and New | Ranked views → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
+| **Following** | Papers by authors you follow (browser-local) | Newest first |
 
 - **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all ranked and announcement views.
 - **CS & Tech:** `CS` (`cs.*`), `AI` (`cs.AI`), `ML` (`cs.LG`), `Cyber` (`cs.CR`), `NLP` (`cs.CL`), `Vision` (`cs.CV`), `Robotics` (`cs.RO`), `Software` (`cs.SE`), `Systems` (`cs.DC`), `Agents` (`cs.MA`), and `Graphics` (`cs.GR`).
 - **Focus:** `ML Interp` · `Neurobio` (`focus:interp`, `focus:neuro`) topic filters across any view.
 - **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
 - **Search & Shortcuts:** Instant browser search across titles, authors, abstracts, TLDRs, venues, and subjects (`/` to focus, `j`/`k` to move, `s` to save, `m` to toggle `More`, `o` to open, `?` for help), plus an RSS feed at [`feed.xml`](https://ishaan2006.github.io/paper-news/feed.xml).
+- **Authors & institutions:** Every author name links to an author page (`#author+a:<name>[+aid:<OpenAlex ID>]`) listing their papers on Paper News, with co-authors, a best-rank summary, a Follow button, links to arXiv, dblp, Semantic Scholar, Google Scholar, OpenAlex and ORCID, and OpenAlex works/citation/h-index stats fetched on demand from that page only. The `+N` next to a name counts that author's other papers here. Institution pages (`#inst+i:<name>`) list papers with an author at that institution.
 
 > [!NOTE]
 > Signals measure activity on Hugging Face, Hacker News, Lobste.rs, and Bluesky—they say nothing about scientific quality, acceptance, or peer review. OpenAlex retraction flags are shown as an integrity signal, not a verdict.
@@ -154,6 +156,7 @@ scale[s] = max(floor[s], 90th-percentile positive gain of source s in this build
 - **Coverage biases:** HF Daily Papers concentrates in AI/ML (`cs`); HN overlaps little with HF (14 of 73 HN arXiv links on 13 Dec were HF-tracked) and surfaces broader technical/physics/bio links; Lobste.rs adds computing, security, science and AI discussion; Bluesky adds broad preprint and journal discovery. New covers arXiv plus five preprint/journal feeds, not every server.
 - **Integrity badge:** Each DOI paper carries a boolean `retracted` field sourced from OpenAlex. It never changes ranking; it only warns readers when a work has been retracted.
 - **Saved papers:** Stored locally under `localStorage` key `paper-news:saved:v1` with a full paper snapshot so bookmarks still render when offline or after leaving the feed. Nothing leaves the browser.
+- **Authors:** Papers carry an optional `people` field (`ids` aligned 1:1 with the comma-split `authors` string, capped at 50; `orcid`; up to 5 `institutions`) from OpenAlex `authorships`. Matching is by normalized name, then surname and first initial within two positions. Unresolved papers (OpenAlex lags new arXiv papers by about a week) retry in a rotating window of 500 per build and fall back to exact-name matching on the site. Followed authors live under `localStorage` key `paper-news:following:v1`.
 
 </details>
 
@@ -231,7 +234,7 @@ Measured 29 Nov – 13 Dec 2026: **99.7%** tick availability, **99.85%** metadat
 | [PubMed E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25497/) | `New` preprints and flagship journal articles | 1 esearch + 1 esummary (≤ 100 IDs) |
 | [Europe PMC REST](https://europepmc.org/RestfulWebService) | `New` Research Square &amp; Preprints.org preprints | ≤ 3 cursor pages (≤ 150 items) per day |
 | [HN Algolia](https://hn.algolia.com/api), [Lobste.rs](https://lobste.rs/) & [Bluesky Search](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts) | Attention gains across supported paper/publisher domains | 8 HN + 6 Lobste.rs + 16 Bluesky calls (26h history) |
-| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) & [OpenAlex](https://docs.openalex.org/) | Journal metadata, preprint links, field topics &amp; retraction flags | ≤ 30 Crossref DOIs + OpenAlex batches of 50 |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) & [OpenAlex](https://docs.openalex.org/) | Journal metadata, preprint links, field topics, author IDs &amp; retraction flags | ≤ 30 Crossref DOIs + OpenAlex batches of 50 |
 | [OpenReview](https://api2.openreview.net) & [Semantic Scholar](https://api.semanticscholar.org/api-docs/) | Venue badges, citations & TLDRs (non-ranking) | ≤ 20 OpenReview + 1 S2 batch (≤ 500 IDs, uses `S2_API_KEY`) |
 | [HF Daily Papers Code](https://huggingface.co/datasets/hysts-bot-data/daily-papers) | Optional validated GitHub repository links | Once per UTC day |
 

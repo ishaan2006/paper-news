@@ -31,7 +31,7 @@ html,body{margin:0;min-height:100%}
 body{background:var(--outer);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .page{width:min(100%,1040px);min-height:100vh;margin:0 auto;background:var(--page);box-shadow:var(--shadow);padding:0 24px 40px;overflow-wrap:anywhere}
 .top{margin:0 -24px;padding:0 24px;background:var(--orange);color:#171717;border-bottom:1px solid rgba(95,45,10,.14)}
-.headrow{display:flex;align-items:center;gap:4px 18px;min-height:58px;padding:6px 0;flex-wrap:nowrap}
+.headrow{display:flex;align-items:center;gap:4px 18px;min-height:58px;padding:6px 0;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:9px;min-height:40px;white-space:nowrap;color:#171717;text-decoration:none;font-size:16px;font-weight:750;letter-spacing:-.25px}
 .mark{width:24px;height:24px;display:block;flex:none}
 .views{display:flex;align-items:center;flex-wrap:nowrap;gap:3px;min-width:0}
@@ -111,7 +111,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .controls a,.controls button{font:inherit;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;padding:7px 14px;background:var(--card);border:1px solid var(--tagline);border-radius:5px;cursor:pointer}
 .controls a:hover,.controls button:hover{border-color:var(--border-hover)}
 .empty{padding:22px 0;color:var(--muted);font-size:13px}
-.status{min-height:24px}.profile{margin:0 0 14px;font-size:13px;line-height:1.6;color:var(--muted)}.profile:empty{display:none}.profile p{margin:4px 0}.profile a{color:var(--stats-link)}.more-count{color:var(--faint);font-size:11px}.author-link{color:inherit;text-decoration:none}.author-link:hover{text-decoration:underline}.hidden{display:none!important}.authors{white-space:pre-wrap}
+.status{min-height:24px}.author-profile{display:block;margin:0 0 14px;font-size:13px;line-height:1.6;color:var(--muted)}.author-profile:empty{display:none}.author-profile p{margin:4px 0}.author-profile a{color:var(--stats-link)}.more-count{color:var(--faint);font-size:11px}.author-link{color:inherit;text-decoration:none}.author-link:hover{text-decoration:underline}.hidden{display:none!important}.authors{white-space:pre-wrap}
 footer{margin-top:28px;padding:14px 0 0 36px;border-top:1px solid var(--line);color:var(--faint);font-size:12px;line-height:1.55}
 footer details{margin:4px 0}footer summary{cursor:pointer;color:var(--muted);font-weight:600}
 footer p{max-width:70ch;margin:6px 0}
@@ -162,7 +162,7 @@ footer p{max-width:70ch;margin:6px 0}
   <h1 id="results-heading" tabindex="-1">Papers</h1>
   <div class="shortcut-help hidden" id="shortcut-help" role="region" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> move</span><span><kbd>s</kbd> save</span><span><kbd>m</kbd> abstract</span><span><kbd>o</kbd>/<kbd>Enter</kbd> open</span><span><kbd>/</kbd> search</span><span><kbd>?</kbd> help</span><button type="button" id="shortcut-close" aria-label="Close shortcuts help">Close</button></div>
   <div class="notice" id="notice" role="status" aria-live="polite"></div>
-  <div class="profile hidden" id="profile"></div>
+  <div class="author-profile hidden" id="profile"></div>
   <div class="saved-actions hidden" id="saved-actions"></div>
   <ol class="list" id="results"></ol>
   <div class="controls" id="controls"></div>
@@ -213,7 +213,7 @@ footer p{max-width:70ch;margin:6px 0}
   const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const authorTokens = a => typeof a === 'string' && a ? a.split(',').map(t => t.trim()) : [];
-  const normName = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  const normName = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   const authorIdAt = (p, i) => { const v = p?.people?.ids?.[i]; return typeof v === 'string' && OA_AUTHOR_RE.test(v) ? v : null; };
   function validPeople(x, authors) {
     if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
@@ -929,9 +929,11 @@ footer p{max-width:70ch;margin:6px 0}
       authorTokens(p?.authors).forEach((t, i) => {
         const n = normName(t), aid = authorIdAt(p, i);
         if (!n || n === self || s.aid && aid === s.aid) return;
-        const key = aid || 'n:' + n, c = co.get(key) || { name: t, aid, n: 0 };
+        // one entry per name: OpenAlex sometimes splits a person across IDs
+        const c = co.get(n) || { name: t, aid, n: 0 };
+        c.aid = c.aid || aid;
         c.n++;
-        co.set(key, c);
+        co.set(n, c);
       });
     }
     const top = [...co.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 10);
