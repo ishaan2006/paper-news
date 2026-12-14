@@ -18,7 +18,7 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(validate(doc))
         self.assertEqual(doc, before)
 
-    def test_long_range_views_reject_short_history_sources(self):
+    def test_legacy_long_range_scores_remain_readable_for_rebuild(self):
         from datetime import datetime, timedelta, timezone
         from scripts.ranking import score
 
@@ -33,20 +33,18 @@ class ValidationTests(unittest.TestCase):
             "missing": 0,
             "rows": [{
                 "id": paper_id,
-                "score": 1.0,
-                "gains": {"hf": 20},
+                "score": 0,
+                "gains": {"hf": 20, "hn": 20},
                 "hf": {"from": baseline, "before": 5, "total": 25},
             }],
-            "scales": {"hf": 20},
+            "scales": {"hf": 20, "hn": 20},
         }
-        validate(doc)
-
-        doc["views"]["month"]["rows"][0]["gains"]["hn"] = 20
         doc["views"]["month"]["rows"][0]["score"] = score(
-            doc["views"]["month"]["rows"][0]["gains"], {"hf": 20, "hn": 20}, doc["weights"])
-        doc["views"]["month"]["scales"]["hn"] = 20
-        with self.assertRaises(ValueError):
-            validate(doc)
+            doc["views"]["month"]["rows"][0]["gains"],
+            doc["views"]["month"]["scales"],
+            doc["weights"],
+        )
+        validate(doc)
 
     def test_u08_rejections(self):
         mutations = []

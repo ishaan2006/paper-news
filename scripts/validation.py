@@ -186,8 +186,6 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
     status = view["status"]
     if status not in ("ok", "partial", "carried", "unavailable"):
         _fail(f"views.{name}.status is invalid")
-    from scripts.ranking import score, weights_for_view
-    effective_weights = weights if status == "carried" else weights_for_view(name)
     missing = view["missing"]
     if not isinstance(missing, int) or isinstance(missing, bool) or missing < 0:
         _fail(f"views.{name}.missing must be a nonnegative integer")
@@ -195,7 +193,7 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
     if not isinstance(rows, list):
         _fail(f"views.{name}.rows must be an array")
     scales = view["scales"]
-    if not isinstance(scales, dict) or not set(scales) <= set(effective_weights):
+    if not isinstance(scales, dict) or not set(scales) <= set(weights):
         _fail(f"views.{name}.scales must map known sources")
     for source, value in scales.items():
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
@@ -230,6 +228,7 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
     if abs((as_of - baseline) - timedelta(hours=target)) > tolerance:
         _fail(f"views.{name} endpoints are outside nominal tolerance")
 
+    from scripts.ranking import score
     seen = set()
     keys = []
     for index, row in enumerate(rows):
@@ -260,7 +259,7 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
             if hf["total"] - hf["before"] != gains["hf"]:
                 _fail(f"{where}.hf detail does not match its gain")
         value = row["score"]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != score(gains, scales, effective_weights):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != score(gains, scales, weights):
             _fail(f"{where}.score does not match its gains, scales and weights")
         if paper_id not in papers:
             _fail(f"{where} has no paper metadata")
