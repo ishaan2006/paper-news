@@ -217,6 +217,14 @@ def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hou
     windows = [("hot", "Bhot", hot_hours), ("24h", "Bday", 24)]
     if selected.get("Bweek") is not None:
         windows.append(("week", "Bweek", 168))
+    for name, base_key, hours in (
+        ("month", "Bmonth", 720),
+        ("3month", "B3month", 2160),
+        ("6month", "B6month", 4320),
+        ("year", "Byear", 8760),
+    ):
+        if selected.get(base_key) is not None:
+            windows.append((name, base_key, hours))
     for name, base_key, hours in windows:
         end, base = selected["T"], selected[base_key]
         if end is None or base is None or not ranking.usable(samples, end, base):
@@ -224,7 +232,8 @@ def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hou
         prior = _previous_view(old, name, hours, end)
         if prior and end < _parse_stamp(prior["as_of"]):
             continue
-        tol = dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1)
+        tol = dt.timedelta(hours=24) if name in ("month", "3month", "6month", "year") else (
+            dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1))
         for source, field in STORY_SOURCES.items():
             entries = stories[source]
             if entries is None:
@@ -822,13 +831,22 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                          for source, rows in stories.items()}
 
     samples, endpoint_sha = {}, {}
-    selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None}
+    selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None,
+                "Bmonth": None, "B3month": None, "B6month": None, "Byear": None}
     try:
-        commits = sources.commits(get, now, now - dt.timedelta(days=7, hours=6))
+        commits = sources.commits(get, now, now - dt.timedelta(days=366, hours=6))
         commit_times = [t for t, _ in commits]
         selected = ranking.select(commit_times, now, hot_hours)
         week_sel = ranking.select_week(commit_times, now)
         selected["Bweek"] = week_sel["Bweek"]
+        range_windows = (
+            ("Bmonth", 720, 24),
+            ("B3month", 2160, 168),
+            ("B6month", 4320, 336),
+            ("Byear", 8760, 720),
+        )
+        for base_key, hours, tolerance in range_windows:
+            selected[base_key] = ranking.select_range(commit_times, now, hours, tolerance)["B"]
         sha_by_time = {t: sha for t, sha in commits}
         stats["selected"] = {
             name: ({"time": _stamp(value), "sha": sha_by_time.get(value)} if value is not None else None)
@@ -846,7 +864,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             raise ValueError("latest archive reading missing or stale")
     except (OSError, ValueError) as exc:
         LOG.warning("archive history unavailable: %s", exc)
-        selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None}
+        selected = {"T": None, "P": None, "Bhot": None, "Bday": None, "Bweek": None,
+                    "Bmonth": None, "B3month": None, "B6month": None, "Byear": None}
 
     doi_priorities = _eligible_doi_candidates(canonical_stories, histories, selected, samples, old, hot_hours)
     hints = {}
@@ -883,8 +902,13 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     provisional, scales = {}, {}
     endpoints = {"hot": (selected["T"], selected["Bhot"]),
                  "24h": (selected["T"], selected["Bday"]),
-                 "week": (selected["T"], selected["Bweek"])}
-    window_hours = {"hot": hot_hours, "24h": 24, "week": 168}
+                 "week": (selected["T"], selected["Bweek"]),
+                 "month": (selected["T"], selected["Bmonth"]),
+                 "3month": (selected["T"], selected["B3month"]),
+                 "6month": (selected["T"], selected["B6month"]),
+                 "year": (selected["T"], selected["Byear"])}
+    window_hours = {"hot": hot_hours, "24h": 24, "week": 168, "month": 720,
+                    "3month": 2160, "6month": 4320, "year": 8760}
     for name, (end, base) in endpoints.items():
         if end is None or base is None or end not in samples or base not in samples:
             provisional[name] = None
@@ -901,7 +925,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         stats["absent_counters"][name] = sum(key not in end_values for key in base_values)
         stats["negative_deltas"][name] = sum(end_values[key] < value for key, value in base_values.items()
                                                if key in end_values)
-        if name == "week":
+        if name in ("week", "month", "3month", "6month", "year"):
             interiors = [t for t in (selected["P"], selected["Bhot"], selected["Bday"]) if t in samples]
         else:
             interiors = [t for t in (selected["P"],) if t in samples]
@@ -911,12 +935,13 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         base_text = _stamp(base)
         stats["short_spans"][name] = sum(row["from"] > base_text for row in hf_rows)
         by_source = {"hf": {aliases.get(row["id"], row["id"]): row["total"] - row["before"] for row in hf_rows}}
-        tol = dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1)
+        tol = dt.timedelta(hours=24) if name in ("month", "3month", "6month", "year") else (
+            dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1))
         for source, field in STORY_SOURCES.items():
             if canonical_stories[source] is not None:
                 by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field, tolerance=tol)
         combined, scales[name] = ranking.combine(by_source)
-        if name == "week":
+        if name in ("week", "month", "3month", "6month", "year"):
             combined = combined[:150]
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
         provisional[name] = [dict(row, hf=detail.get(row["id"])) for row in combined]
@@ -924,7 +949,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
 
     positive_order = []
     positions = {}
-    for name in ("hot", "24h", "week"):
+    for name in ("hot", "24h", "week", "month", "3month", "6month", "year"):
         rows = provisional[name] or []
         for pos, row in enumerate(rows):
             positions[row["id"]] = min(pos, positions.get(row["id"], pos))
@@ -935,7 +960,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         ids.update(feed_data["items"])
         retained_ids.update(feed_data["items"])
     # A carried view remains a published reference and keeps its prior metadata.
-    for name, hours in (("hot", hot_hours), ("24h", 24), ("week", 168)):
+    for name, hours in (("hot", hot_hours), ("24h", 24), ("week", 168),
+                        ("month", 720), ("3month", 2160), ("6month", 4320), ("year", 8760)):
         if provisional[name] is None:
             carried = _previous_view(old, name, hours, now)
             if carried:
@@ -979,11 +1005,13 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         paper["submitted_at"] = submitted
 
     views = {}
-    has_old_week = isinstance(old, dict) and "week" in (old.get("views") or {})
+    old_views = old.get("views") if isinstance(old, dict) else {}
+    old_views = old_views if isinstance(old_views, dict) else {}
+    has_old_range = {name: name in old_views for name in ("week", "month", "3month", "6month", "year")}
     for name, (end, base) in endpoints.items():
         hours = window_hours[name]
         candidate = provisional[name]
-        if name == "week" and candidate is None and not has_old_week:
+        if name in has_old_range and candidate is None and not has_old_range[name]:
             continue
         if candidate is None:
             views[name] = _failed_view(old, name, hours, now)
@@ -1021,7 +1049,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     # New membership is edition based, never vote based.
     feeds_out = feeds
     new_rows = ranking.new_rows(feeds_out, aliases)
-    referenced = {row["id"] for name in ("hot", "24h", "week") if name in views for row in views[name]["rows"]}
+    ranked_names = ("hot", "24h", "week", "month", "3month", "6month", "year")
+    referenced = {row["id"] for name in ranked_names if name in views for row in views[name]["rows"]}
     referenced.update(row["id"] for row in new_rows)
     papers = {key: papers[key] for key in sorted(referenced) if key in papers}
     _retractions(papers, get, old)
@@ -1059,13 +1088,16 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
             # shortcut: history rides in the public artifact (~100 KB); split it out if payload matters
             histories[source].append({"at": _stamp(now), "points": {
                 story["id"]: story[field] for entries in stories[source].values() for story in entries}})
-    ranked_order = [row["id"] for name in ("hot", "24h", "week") if name in views for row in views[name]["rows"] if row["id"] in papers]
+    ranked_order = [row["id"] for name in ranked_names if name in views for row in views[name]["rows"] if row["id"] in papers]
     _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get, aliases)
     _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post, alias_evidence, aliases)
 
     doc_views = {"hot": views["hot"], "24h": views["24h"]}
     if "week" in views:
         doc_views["week"] = views["week"]
+    for name in ("month", "3month", "6month", "year"):
+        if name in views:
+            doc_views[name] = views[name]
     doc_views["new"] = {"feeds": feeds_out, "rows": new_rows}
     doc = {"schema": 8, "generated_at": _stamp(now), "source": "archive",
            "hot_hours": hot_hours, "code_checked_at": code_checked,
@@ -1082,7 +1114,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                    for feed in feeds_out.values()):
             raise ValueError("cold start requires at least one nonempty New edition")
     # Drop rows whose metadata is unavailable; this also protects the exact union invariant.
-    for name in ("hot", "24h", "week"):
+    for name in ("hot", "24h", "week", "month", "3month", "6month", "year"):
         view = doc["views"].get(name)
         if view and view["rows"]:
             view["rows"] = [r for r in view["rows"] if r["id"] in papers]

@@ -214,8 +214,15 @@ def _ranked(view, name, generated, hot_hours, papers, weights):
         _fail(f"views.{name} partial status requires rows and missing candidates")
     if status == "carried" and missing > 0 and not rows:
         _fail(f"views.{name} carried status cannot lose its prior rows")
-    if name == "week":
-        target, tolerance = 168, timedelta(hours=6)
+    ranges = {
+        "week": (168, timedelta(hours=6)),
+        "month": (720, timedelta(hours=24)),
+        "3month": (2160, timedelta(days=7)),
+        "6month": (4320, timedelta(days=14)),
+        "year": (8760, timedelta(days=30)),
+    }
+    if name in ranges:
+        target, tolerance = ranges[name]
     else:
         target, tolerance = (hot_hours if name == "hot" else 24), timedelta(seconds=3600)
     if abs((as_of - baseline) - timedelta(hours=target)) > tolerance:
@@ -404,13 +411,16 @@ def _validate_body(doc, internal):
         _id(paper_id, "paper key")
         _paper(record, paper_id, generated, internal=internal)
     views = doc["views"]
-    if not isinstance(views, dict) or set(views) not in ({"hot", "24h", "new"}, {"hot", "24h", "week", "new"}):
-        _fail("views must have keys ('hot', '24h', 'new') or ('hot', '24h', 'week', 'new')")
+    if not isinstance(views, dict):
+        _fail("views must be an object")
+    optional = {"week", "month", "3month", "6month", "year"}
+    if not {"hot", "24h", "new"} <= set(views) or not set(views) <= {"hot", "24h", "new"} | optional:
+        _fail("views must contain hot, 24h, and new with optional ranked range views")
     referenced = set()
     from scripts.ranking import WEIGHTS
     if doc["weights"] != WEIGHTS:
         _fail("weights must match the published ranking weights")
-    ranked_names = ("hot", "24h", "week") if "week" in views else ("hot", "24h")
+    ranked_names = ("hot", "24h") + tuple(name for name in ("week", "month", "3month", "6month", "year") if name in views)
     for name in ranked_names:
         referenced.update(_ranked(views[name], name, generated, hot_hours, papers, doc["weights"]))
     referenced.update(_new(views["new"], generated, papers, doc["aliases"]))

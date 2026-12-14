@@ -47,6 +47,18 @@ def select_week(times, cutoff, *, tolerance_hours=6) -> dict[str, datetime | Non
     return {"T": end, "Bweek": bweek}
 
 
+def select_range(times, cutoff, hours, tolerance_hours) -> dict[str, datetime | None]:
+    """Choose an end and a baseline for a longer ranked window."""
+    end, ordered = _select_end(times, cutoff)
+    if end is None:
+        return {"T": None, "B": None}
+    target = timedelta(hours=hours)
+    tolerance = timedelta(hours=tolerance_hours)
+    candidates = [t for t in ordered if t < end and abs((end - t) - target) <= tolerance]
+    baseline = min(candidates, key=lambda t: (abs((end - t) - target), t), default=None)
+    return {"T": end, "B": baseline}
+
+
 def rank(samples, end, base, interior):
     times = [base] + sorted({t for t in interior if t is not None and base < t < end})
     rows = []

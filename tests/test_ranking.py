@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from scripts.ranking import new_rows, rank, select, select_week, usable
+from scripts.ranking import new_rows, rank, select, select_range, select_week, usable
 
 
 UTC = timezone.utc
@@ -110,6 +110,20 @@ class RankingTests(unittest.TestCase):
         self.assertIsNone(select_week([T, stamp(week + 3)], T, tolerance_hours=2)["Bweek"])
         self.assertEqual(select_week([T - timedelta(hours=3, seconds=1), stamp(week)], T), {"T": None, "Bweek": None})
         self.assertEqual(select_week([T, T + timedelta(seconds=1), stamp(week)], T), {"T": T, "Bweek": stamp(week)})
+
+    def test_select_range_windows_and_tolerances(self):
+        month = 30 * 24
+        three_month = 90 * 24
+        self.assertEqual(select_range([T, stamp(month)], T, month, 24), {"T": T, "B": stamp(month)})
+        self.assertEqual(
+            select_range([T, stamp(month + 23)], T, month, 24),
+            {"T": T, "B": stamp(month + 23)},
+        )
+        self.assertIsNone(select_range([T, stamp(month + 25)], T, month, 24)["B"])
+        self.assertEqual(
+            select_range([T, stamp(three_month)], T, three_month, 168),
+            {"T": T, "B": stamp(three_month)},
+        )
 
 
 class WeightedScoreTests(unittest.TestCase):

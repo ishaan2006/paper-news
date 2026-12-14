@@ -199,7 +199,7 @@ def commits(get, cutoff, oldest):
     url = COMMIT_URL
     visited, found = set(), []
     origin = urllib.parse.urlsplit(COMMIT_URL)
-    for _ in range(30 if _mode == "replay" else 5):
+    for _ in range(30):
         if url in visited: raise ValueError("commit pagination cycle")
         visited.add(url)
         status, headers, body = get(url)
@@ -207,6 +207,7 @@ def commits(get, cutoff, oldest):
         if len(body) > LIMITS["commits"]: raise ValueError("commit page exceeds size limit")
         page = _json(body)
         if not isinstance(page, list): raise ValueError("commit page must be an array")
+        reached_oldest = False
         for item in page:
             if not isinstance(item, dict): continue
             sha, stamp, title = item.get("id"), item.get("date"), item.get("title", "")
@@ -217,9 +218,14 @@ def commits(get, cutoff, oldest):
                 dt = dt.astimezone(timezone.utc).replace(microsecond=0)
             except (AttributeError, TypeError, ValueError):
                 LOG.warning("skipping malformed commit title=%s", _norm(title)); continue
+            if dt < oldest:
+                reached_oldest = True
+                break
             if "data.json" not in _norm(title):
                 LOG.warning("skipping non-data commit title=%s", _norm(title)); continue
             if dt <= cutoff and dt >= oldest: found.append((dt, sha))
+        if reached_oldest:
+            break
         nxt = _next_link(headers.get("link", ""))
         if not nxt or any(dt < oldest for dt, _ in found): break
         candidate = urllib.parse.urljoin(url, nxt)

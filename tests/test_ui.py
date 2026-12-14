@@ -1402,7 +1402,7 @@ const findAll = (n, pred, out = []) => {
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
-assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'new', 'interp', 'saved']);
+assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved']);
 globalThis.location.hash = '#interp+focus%3Aneuro+q:sae+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: 'interp', subject: 'focus:neuro', page: 2, q: 'sae' });
 assert.strictEqual(ui.hashFor({ view: 'interp', subject: 'focus:interp', page: 1 }), '#interp+focus%3Ainterp');
@@ -1478,7 +1478,7 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'New', 'Interp & Neuro', 'Saved (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Interp & Neuro', 'Saved (0)']);
 ui.setDoc(doc);
 
 // Check deduplication & priority order (2612.10001 from hot, 2612.10002 from 24h, 2612.10003 from week, 2612.10004 from new)

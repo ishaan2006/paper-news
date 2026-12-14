@@ -164,7 +164,7 @@ footer p{max-width:70ch;margin:6px 0}
 </main>
 <footer>
   <details><summary>About</summary><p>Hot measures changes in Hugging Face votes. It favors papers seen by that community. New includes announcements from arXiv and supported preprint servers. Inclusion does not imply peer review.</p><p>Vote counts are public aggregate readings. Local saves stay in this browser and are not sent to a server.</p></details>
-  <details><summary>How ranking works</summary><p>Each paper's attention is measured per source inside the same window (about 6 hours for Hot, 24 hours for 24h, 7 days for Week): Hugging Face votes gained, Hacker News points gained by stories linking to it, Lobste.rs points gained by stories linking to it, and Bluesky likes, reposts and quotes gained by posts linking to it. Each gain is compared with that source's top movers right now: a gain as large as the source's top 10% counts as one unit, on a log scale so one viral spike cannot swamp everything. Units are weighted (HF 1.0, HN 0.8, Lobste.rs 0.6, Bluesky 0.5) and summed. A paper that rises on several sources ranks above one that rises on a single source. The raw gains are shown on every row.</p><p>HF gains subtract an earlier count from the latest one; papers without a usable earlier reading are skipped, and a shorter span is labeled. HN points, Lobste.rs points, and Bluesky reactions earned before the window are never counted as new. OpenReview links show a paper's venue status, Semantic Scholar adds citation counts and TLDR summaries, and OpenAlex supplies retraction notices; none of these affects ranking. Data can be delayed by source updates and scheduled refreshes.</p></details>
+  <details><summary>How ranking works</summary><p>Each paper's attention is measured per source inside the same window (about 6 hours for Hot, 24 hours for 24h, 7 days for Week, or 30, 90, 180, or 365 days for the longer views): Hugging Face votes gained, Hacker News points gained by stories linking to it, Lobste.rs points gained by stories linking to it, and Bluesky likes, reposts and quotes gained by posts linking to it. Each gain is compared with that source's top movers right now: a gain as large as the source's top 10% counts as one unit, on a log scale so one viral spike cannot swamp everything. Units are weighted (HF 1.0, HN 0.8, Lobste.rs 0.6, Bluesky 0.5) and summed. A paper that rises on several sources ranks above one that rises on a single source. The raw gains are shown on every row.</p><p>HF gains subtract an earlier count from the latest one; papers without a usable earlier reading are skipped, and a shorter span is labeled. HN points, Lobste.rs points, and Bluesky reactions earned before the available story history are never counted as new. OpenReview links show a paper's venue status, Semantic Scholar adds citation counts and TLDR summaries, and OpenAlex supplies retraction notices; none of these affects ranking. Data can be delayed by source updates and scheduled refreshes.</p></details>
   <nav class="footlinks" aria-label="More information"><a href="https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats">Vote history archive</a><a href="https://huggingface.co/papers/trending">Daily Papers</a><a href="https://arxiv.org/">arXiv</a><a href="./feed.xml">RSS feed</a></nav>
 </footer>
 </div>
@@ -173,7 +173,8 @@ footer p{max-width:70ch;margin:6px 0}
 (() => {
   'use strict';
   const $ = s => document.querySelector(s),
-    VIEWS = ['hot', '24h', 'week', 'new', 'interp', 'saved'],
+    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved'],
+    RANKED_VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
     FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
     SUBJECTS = [['Math', 'math'], ['Stats', 'stat'], ['Quantum', 'quant-ph'], ['Astro', 'astro-ph'], ['Bio', 'q-bio']],
@@ -280,7 +281,7 @@ footer p{max-width:70ch;margin:6px 0}
     for (const id of Object.keys(d.aliases)) { let at = id, seen = new Set(); while (Object.hasOwn(d.aliases, at)) { if (seen.has(at)) return false; seen.add(at); at = d.aliases[at]; } }
     for (const [id, p] of Object.entries(d.papers)) if (!validId(id) || !validPaper(p)) return false;
     for (const name of ['hot', '24h']) if (!validRankedView(d.views[name], d.papers)) return false;
-    if (d.views.week !== undefined && !validRankedView(d.views.week, d.papers)) return false;
+    for (const name of ['week', 'month', '3month', '6month', 'year']) if (d.views[name] !== undefined && !validRankedView(d.views[name], d.papers)) return false;
     let nv = d.views.new;
     if (!nv || !Array.isArray(nv.rows) || !nv.feeds || typeof nv.feeds !== 'object' || Array.isArray(nv.feeds) || !Object.keys(nv.feeds).length) return false;
     for (const f of Object.values(nv.feeds)) {
@@ -478,9 +479,15 @@ footer p{max-width:70ch;margin:6px 0}
     }
   }
 
-  const viewLabel = v => v === '24h' ? '24h' : v === 'interp' ? 'Interp & Neuro' : v[0].toUpperCase() + v.slice(1);
+  const viewLabel = v => v === '24h' ? '24h'
+    : v === '3month' ? '3 Months'
+    : v === '6month' ? '6 Months'
+    : v === 'month' ? 'Month'
+    : v === 'year' ? 'Year'
+    : v === 'interp' ? 'Interp & Neuro'
+    : v[0].toUpperCase() + v.slice(1);
   function activeViews(s) {
-    let views = doc?.hot_hours === 24 ? ['24h', 'week', 'new', 'interp', 'saved'] : VIEWS;
+    let views = doc?.hot_hours === 24 ? VIEWS.map(v => v === 'hot' ? '24h' : v).filter((v, i, arr) => arr.indexOf(v) === i) : VIEWS;
     const nav = $('#views');
     nav.replaceChildren();
     for (const v of views) {
@@ -618,7 +625,7 @@ footer p{max-width:70ch;margin:6px 0}
       });
       main.append(moreBtn, absEl);
     }
-    const rv = kind === 'rank' ? (rankView || (['hot', '24h', 'week'].includes(s.view) ? s.view : null)) : null;
+    const rv = kind === 'rank' ? (rankView || (RANKED_VIEWS.includes(s.view) ? s.view : null)) : null;
     const rankedView = rv ? doc?.views?.[rv] : null;
     if (kind === 'rank' && rankedView) {
       let m = el('p', 'paper-stats'), hf = row.hf, hn = row.gains.hn, lb = row.gains.lobsters, baseline = rankedView.baseline, parts = [];
@@ -758,16 +765,27 @@ footer p{max-width:70ch;margin:6px 0}
     $('#intro').textContent = s.view === 'hot' ? `Ranked by attention gained in about ${doc?.hot_hours || 6}h on Hugging Face, Hacker News, Lobste.rs and Bluesky.`
       : s.view === '24h' ? 'Ranked by attention gained in 24h on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'week' ? 'Ranked by attention gained over 7 days on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
+      : s.view === 'month' ? 'Ranked by attention gained over 30 days on Hugging Face and available discussion sources.'
+      : s.view === '3month' ? 'Ranked by attention gained over 90 days on Hugging Face and available discussion sources.'
+      : s.view === '6month' ? 'Ranked by attention gained over 180 days on Hugging Face and available discussion sources.'
+      : s.view === 'year' ? 'Ranked by attention gained over 365 days on Hugging Face and available discussion sources.'
       : s.view === 'new' ? 'Latest announcements across all available sources.'
       : s.view === 'interp' ? 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.'
       : 'Papers saved in this browser.';
-    const activeView = doc && ['hot', '24h', 'week'].includes(s.view) ? doc.views[s.view] : null;
+    const activeView = doc && RANKED_VIEWS.includes(s.view) ? doc.views[s.view] : null;
     const [stampText, stampDetail] = activeView ? [activeView.as_of ? `HF votes as of ${utc(activeView.as_of)} UTC` : 'Vote comparison unavailable', '']
       : doc && s.view === 'new' ? feedStamp(doc.views.new.feeds) : ['', ''];
     $('#stamp').textContent = stampText;
     $('#stamp').title = stampDetail;
     let heading = $('#results-heading');
-    heading.textContent = s.view === '24h' ? '24h papers' : s.view === 'week' ? 'Top this week' : s.view === 'interp' ? 'Interp & Neuro' : s.view[0].toUpperCase() + s.view.slice(1);
+    heading.textContent = s.view === '24h' ? '24h papers'
+      : s.view === 'week' ? 'Top this week'
+      : s.view === 'month' ? 'Top this month'
+      : s.view === '3month' ? 'Top in 3 months'
+      : s.view === '6month' ? 'Top in 6 months'
+      : s.view === 'year' ? 'Top this year'
+      : s.view === 'interp' ? 'Interp & Neuro'
+      : s.view[0].toUpperCase() + s.view.slice(1);
     let notice = $('#notice');
     notice.replaceChildren();
     if (storageCorrupt) {
@@ -786,7 +804,7 @@ footer p{max-width:70ch;margin:6px 0}
     }
 
     let all = [], status = 'ok', view = null;
-    if (['hot', '24h', 'week'].includes(s.view)) {
+    if (RANKED_VIEWS.includes(s.view)) {
       view = doc?.views?.[s.view] || null;
       status = view?.status || 'unavailable';
       all = (view?.rows || []).map(row => ({ id: row.id, row, kind: 'rank' }));
@@ -802,7 +820,7 @@ footer p{max-width:70ch;margin:6px 0}
       }
     } else if (s.view === 'interp') {
       const seen = new Set();
-      for (const rv of ['hot', '24h', 'week']) {
+      for (const rv of RANKED_VIEWS) {
         for (const row of (doc?.views?.[rv]?.rows || [])) {
           const cid = canonical(row.id);
           if (!seen.has(cid)) { seen.add(cid); all.push({ id: cid, row, kind: 'rank', rankView: rv }); }
@@ -849,9 +867,10 @@ footer p{max-width:70ch;margin:6px 0}
       controls.append(a);
     }
 
-    if (['hot', '24h', 'week'].includes(s.view) && doc) {
-      if (s.view === 'week' && (!view || status === 'unavailable' || status === 'carried' && !(view?.rows || []).length)) {
-        notice.append(el('span', '', 'Weekly ranking is not available in this build yet. '));
+    if (RANKED_VIEWS.includes(s.view) && doc) {
+      if (RANKED_VIEWS.slice(2).includes(s.view) && (!view || status === 'unavailable' || status === 'carried' && !(view?.rows || []).length)) {
+        const longLabels = { week: 'Weekly', month: 'Monthly', '3month': 'Three-month', '6month': 'Six-month', year: 'Year-long' };
+        notice.append(el('span', '', `${longLabels[s.view]} ranking is not available in this build yet. `));
         if (doc.hot_hours !== 24) notice.append(makeLink('Hot', hashFor({ view: 'hot', subject: s.subject, page: 1 })), sep());
         notice.append(makeLink('24h', hashFor({ view: '24h', subject: s.subject, page: 1 })));
       } else if (status === 'unavailable' || status === 'carried' && !(view?.rows || []).length) {
@@ -977,7 +996,7 @@ footer p{max-width:70ch;margin:6px 0}
   setInterval(() => {
     if (document.visibilityState === 'visible' && Date.now() - lastFetch >= 600000) load();
     const n = $('#notice'), av = active().view;
-    if (doc && ['hot', '24h', 'week'].includes(av) && !n.textContent.includes('Vote data delayed') && doc.views[av]?.as_of && Date.now() - Date.parse(doc.views[av].as_of) > 3 * 3600000) render();
+    if (doc && RANKED_VIEWS.includes(av) && !n.textContent.includes('Vote data delayed') && doc.views[av]?.as_of && Date.now() - Date.parse(doc.views[av].as_of) > 3 * 3600000) render();
   }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastFetch >= 600000) load(); });
   window.addEventListener('focus', () => { if (Date.now() - lastFetch >= 600000) load(); });

@@ -61,11 +61,15 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **Hot** | Papers with measured HF vote, HN point, Lobste.rs point, or Bluesky reaction gains (arXiv & DOI) | Weighted multi-source score (~6h window) |
 | **24h** | Same sources, independently measured over a full day | Weighted multi-source score (24h window) |
 | **Week** | Top movers measured over 7 days from rolling archive and story history | Weighted multi-source score (7-day window) |
+| **Month** | Top movers measured over a 30-day archive baseline | Weighted HF-led score (30-day window) |
+| **3 Months** | Top movers measured over a 90-day archive baseline | Weighted HF-led score (90-day window) |
+| **6 Months** | Top movers measured over a 180-day archive baseline | Weighted HF-led score (180-day window) |
+| **Year** | Top movers measured over a 365-day archive baseline | Weighted HF-led score (365-day window) |
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
-| **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across Hot, 24h, Week, and New | Hot → 24h → Week → New (deduplicated) |
+| **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across ranked views and New | Ranked views → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
 
-- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all six views.
+- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all ranked and announcement views.
 - **CS & Tech:** `CS` (`cs.*`), `AI` (`cs.AI`), `ML` (`cs.LG`), `Cyber` (`cs.CR`), `NLP` (`cs.CL`), `Vision` (`cs.CV`), `Robotics` (`cs.RO`), `Software` (`cs.SE`), `Systems` (`cs.DC`), `Agents` (`cs.MA`), and `Graphics` (`cs.GR`).
 - **Focus:** `ML Interp` · `Neurobio` (`focus:interp`, `focus:neuro`) topic filters across any view.
 - **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
