@@ -130,8 +130,8 @@ def get(url: str):
     if is_arxiv and "api/query" in url: limit = LIMITS["xml"]
     if is_arxiv and _budget["arxiv"] >= 60: raise OSError("arXiv request budget exhausted")
     if hub and _budget["hub"] >= 30 and _mode == "live": raise OSError("Hub request budget exhausted")
-    # OpenReview search rate-limits in bursts; an optional badge is not worth waiting on.
-    last = 0 if host == "api2.openreview.net" else 2
+    # OpenReview search and single-DOI rxiv detail lookups are optional; fail fast on timeouts/bursts.
+    last = 0 if (host == "api2.openreview.net" or (host == "api.biorxiv.org" and url.endswith("/na"))) else 2
     for attempt in range(last + 1):
         if time.monotonic() - _budget["started"] >= 1200 and _mode == "live":
             raise OSError("request time budget exhausted")
@@ -591,11 +591,12 @@ def fetch_crossref(get, key, now):
     if not isinstance(message, dict) or doi_key(message.get("DOI")) != key:
         return None, []
     kind = message.get("type")
-    if kind not in {"journal-article", "proceedings-article"}:
+    subtype = message.get("subtype")
+    is_preprint = kind == "posted-content" and isinstance(subtype, str) and subtype.strip().lower() == "preprint"
+    if kind not in {"journal-article", "proceedings-article"} and not is_preprint:
         return None, []
     titles = message.get("title")
     title = " ".join(titles[0].split()) if isinstance(titles, list) and titles and isinstance(titles[0], str) else ""
-    subtype = message.get("subtype")
     if (not title or len(title) > 1000 or "10.1038/d41586." in key
             or (isinstance(subtype, str) and re.search(r"news|editorial|commentary", subtype, re.I))):
         return None, []
@@ -982,6 +983,20 @@ def fetch_pubmed_preprints(get, now):
     return latest, items, dates, metadata_by_doi
 
 
+def _openalex_subjects(topic):
+    """Return sorted unique crossref:<name> subjects from an OpenAlex primary_topic dict."""
+    subjects = set()
+    if isinstance(topic, dict):
+        for level in ("field", "subfield"):
+            node = topic.get(level)
+            name = node.get("display_name") if isinstance(node, dict) else None
+            if isinstance(name, str):
+                cleaned = " ".join(name.split())
+                if cleaned:
+                    subjects.add("crossref:" + cleaned)
+    return sorted(subjects)
+
+
 def fetch_openalex_works(get, keys, *, include_retracted=True):
     """Fetch OpenAlex subjects and retraction status in batches of 50 for DOI or arXiv keys."""
     from scripts.paper_ids import doi_key
@@ -1023,18 +1038,98 @@ def fetch_openalex_works(get, keys, *, include_retracted=True):
             key = doi_key(row.get("doi"))
             if key is None or key not in batch_set:
                 continue
-            topic = row.get("primary_topic")
-            subjects = set()
-            if isinstance(topic, dict):
-                for level in ("field", "subfield"):
-                    node = topic.get(level)
-                    name = node.get("display_name") if isinstance(node, dict) else None
-                    if isinstance(name, str):
-                        cleaned = " ".join(name.split())
-                        if cleaned:
-                            subjects.add("crossref:" + cleaned)
             result[key] = {
-                "subjects": sorted(subjects),
+                "subjects": _openalex_subjects(row.get("primary_topic")),
+                "retracted": row.get("is_retracted") is True,
+            }
+    return result
+
+
+def fetch_openalex_fallback(get, keys, now):
+    """Fetch fallback DOI paper metadata from OpenAlex in batches of 50."""
+    from scripts.paper_ids import doi_key, paper_fields
+    requested = []
+    seen = set()
+    for key in keys:
+        if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
+            raise ValueError("OpenAlex requires canonical doi:... keys")
+        if key not in seen:
+            seen.add(key)
+            requested.append((key, "https://doi.org/" + key[4:]))
+    if not requested:
+        return {}
+    stamp_now = now.astimezone(timezone.utc).replace(microsecond=0)
+    stamp = stamp_now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    select = "doi,title,type,publication_date,authorships,primary_topic,primary_location,best_oa_location,is_retracted"
+    result = {}
+    for start in range(0, len(requested), 50):
+        batch = requested[start:start + 50]
+        batch_set = {key for key, _doi_url in batch}
+        params = urllib.parse.urlencode({
+            "filter": "doi:" + "|".join(doi_url for _key, doi_url in batch),
+            "per-page": 50,
+            "select": select,
+        })
+        data = _fetch_json(get, OPENALEX_URL + "?" + params, LIMITS["daily"])
+        rows = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("OpenAlex response must contain a results array")
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            key = doi_key(row.get("doi"))
+            if key is None or key not in batch_set:
+                continue
+            if row.get("type") not in ("article", "preprint"):
+                continue
+            raw_title = row.get("title")
+            title = " ".join(raw_title.split()) if isinstance(raw_title, str) else ""
+            if not title or len(title) > 1000:
+                continue
+            names = []
+            authorships = row.get("authorships")
+            if isinstance(authorships, list):
+                for entry in authorships:
+                    if not isinstance(entry, dict):
+                        continue
+                    author = entry.get("author")
+                    raw_name = author.get("display_name") if isinstance(author, dict) else None
+                    if isinstance(raw_name, str):
+                        cleaned = " ".join(raw_name.split())
+                        if cleaned:
+                            names.append(cleaned)
+            submitted = None
+            pub_date = row.get("publication_date")
+            if isinstance(pub_date, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", pub_date):
+                try:
+                    dt_val = datetime.strptime(pub_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                    if dt_val <= stamp_now:
+                        submitted = dt_val.strftime("%Y-%m-%dT%H:%M:%SZ")
+                except ValueError:
+                    pass
+            subjects = _openalex_subjects(row.get("primary_topic"))
+            loc = row.get("primary_location")
+            loc_source = loc.get("source") if isinstance(loc, dict) else None
+            raw_venue = loc_source.get("display_name") if isinstance(loc_source, dict) else None
+            venue = (" ".join(raw_venue.split())[:200].strip() or None) if isinstance(raw_venue, str) else None
+            best_oa = row.get("best_oa_location")
+            best_pdf = _safe_https(best_oa.get("pdf_url")) if isinstance(best_oa, dict) else None
+            loc_pdf = _safe_https(loc.get("pdf_url")) if isinstance(loc, dict) else None
+            pdf = best_pdf or loc_pdf
+            doi = key[4:]
+            result[key] = {
+                "title": title,
+                "authors": ", ".join(names),
+                "subjects": subjects,
+                "version": None,
+                "submitted_at": submitted,
+                "checked_at": stamp,
+                "code": None,
+                "source": "crossref",
+                "page": "https://doi.org/" + urllib.parse.quote(doi, safe="/():;._-')"),
+                "pdf": pdf,
+                "fields": paper_fields(subjects),
+                "venue": venue,
                 "retracted": row.get("is_retracted") is True,
             }
     return result

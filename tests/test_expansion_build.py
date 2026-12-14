@@ -442,6 +442,76 @@ class ExpansionBuildTests(unittest.TestCase):
         self.assertEqual(_eligible_doi_candidates(stories, history, selected, samples, None, 6),
                          {"doi:10.5555/week-mover": 20})
 
+    def test_resolve_dois_circuit_breaks_rxiv_down_and_rescues_via_openalex_fallback(self):
+        import json
+        from scripts import preprints, sources, update
+        from tests.test_contract import NOW
+
+        bio1, bio2, med1 = "doi:10.1101/bio1", "doi:10.1101/bio2", "doi:10.1101/med1"
+        priorities = {bio1: 30, bio2: 20, med1: 10}
+        hints = {bio1: {"biorxiv"}, bio2: {"biorxiv"}, med1: {"medrxiv"}}
+        old = {"papers": {
+            bio1: {
+                "title": "Old Bio1", "authors": "A", "subjects": [], "version": None,
+                "submitted_at": "2026-12-01T00:00:00Z", "checked_at": "2026-12-01T00:00:00Z",
+                "code": None, "source": "biorxiv", "page": "https://doi.org/10.1101/bio1",
+                "pdf": None, "fields": [], "venue": None, "abstract": "Saved bio1 abstract.",
+            },
+        }}
+        rxiv_calls = []
+
+        def fake_lookup(_get, server, key, _now):
+            rxiv_calls.append((server, key))
+            if server == "biorxiv":
+                raise OSError("biorxiv timed out")
+            return {
+                "title": "Med1", "authors": "M", "subjects": ["medrxiv:epidemiology"], "version": 1,
+                "submitted_at": "2026-12-10T00:00:00Z", "checked_at": update._stamp(NOW),
+                "code": None, "source": "medrxiv", "page": "https://www.medrxiv.org/content/10.1101/med1v1",
+                "pdf": None, "fields": ["medicine"], "venue": None,
+            }, []
+
+        oa_calls = []
+
+        def openalex_get(url):
+            oa_calls.append(url)
+            return 200, {}, json.dumps({"results": [{
+                "doi": "https://doi.org/10.1101/bio1",
+                "title": "Rescued Bio1",
+                "type": "preprint",
+                "publication_date": "2026-12-09",
+                "authorships": [{"author": {"display_name": "Ada Lovelace"}}],
+                "primary_topic": {"field": {"display_name": "Biology"}},
+                "primary_location": {"source": {"display_name": "bioRxiv"}},
+                "best_oa_location": None,
+                "is_retracted": False,
+            }]}).encode()
+
+        rxiv_gets = {"biorxiv": lambda _u: (200, {}, b""), "medrxiv": lambda _u: (200, {}, b"")}
+        with patch.object(preprints, "lookup_rxiv", side_effect=fake_lookup), \
+             patch.object(sources, "fetch_crossref", return_value=(None, [])), \
+             self.assertLogs(update.LOG, level="WARNING"):
+            resolved, unresolved, _ = _resolve_dois(
+                priorities, hints, {}, old, NOW, openalex_get, rxiv_gets, {})
+
+        self.assertEqual(rxiv_calls, [("biorxiv", bio1), ("medrxiv", med1)])
+        self.assertEqual(len(oa_calls), 1)
+        self.assertIn(bio1, resolved)
+        self.assertIn(med1, resolved)
+        self.assertEqual(resolved[bio1]["title"], "Rescued Bio1")
+        self.assertEqual(resolved[bio1]["abstract"], "Saved bio1 abstract.")
+        self.assertEqual(resolved[bio1]["fields"], ["biology"])
+        self.assertEqual(unresolved, {bio2})
+
+        with patch.object(preprints, "lookup_rxiv", side_effect=OSError("down")), \
+             patch.object(sources, "fetch_crossref", return_value=(None, [])), \
+             self.assertLogs(update.LOG, level="WARNING") as logs:
+            res_err, unres_err, _ = _resolve_dois(
+                {bio1: 10}, {bio1: {"biorxiv"}}, {}, None, NOW, lambda _u: (503, {}, b""), rxiv_gets, {})
+        self.assertEqual(res_err, {})
+        self.assertEqual(unres_err, {bio1})
+        self.assertTrue(any("OpenAlex fallback" in msg for msg in logs.output))
+
 
 if __name__ == "__main__":
     unittest.main()

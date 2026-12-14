@@ -546,19 +546,25 @@ def _aliases(old, evidence, papers):
     return aliases, [list(pair) for pair in pairs], [list(pair) for pair in sorted(conflicts)]
 
 
+def _preserve_abstract(paper, prior):
+    """Retain a non-empty prior abstract when the refreshed record omits one."""
+    if not paper.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
+        paper["abstract"] = prior["abstract"]
+    if not isinstance(paper.get("abstract"), str) or not paper.get("abstract"):
+        paper.pop("abstract", None)
+
+
 def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
     """Resolve only eligible DOI candidates, in observed-gain order."""
-    result, unresolved, evidence, missing = {}, set(), [], []
+    result, unresolved, evidence, missing, priors = {}, set(), [], [], {}
+    rxiv_down = set()
     crossref_budget = 30
     for key in sorted(priorities, key=lambda item: (-priorities[item], item)):
         canonical = aliases.get(key, key)
         prior = _prior_paper(old, canonical, aliases) or _prior_paper(old, key, aliases)
         if canonical in fresh:
             item = copy.deepcopy(fresh[canonical])
-            if not item.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
-                item["abstract"] = prior["abstract"]
-            if not isinstance(item.get("abstract"), str) or not item.get("abstract"):
-                item.pop("abstract", None)
+            _preserve_abstract(item, prior)
             result[canonical] = item
             continue
         if prior:
@@ -574,11 +580,15 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
         paper, links = None, []
         servers = hints.get(key, set())
         if len(servers) == 1:
-            try:
-                server = next(iter(servers))
-                paper, links = preprints.lookup_rxiv(rxiv_gets[server], server, canonical, now)
-            except (OSError, ValueError) as exc:
-                LOG.warning("optional preprint lookup failed: %s", exc)
+            server = next(iter(servers))
+            if server not in rxiv_down:
+                try:
+                    paper, links = preprints.lookup_rxiv(rxiv_gets[server], server, canonical, now)
+                except OSError as exc:
+                    rxiv_down.add(server)
+                    LOG.warning("optional preprint lookup failed: %s", exc)
+                except ValueError as exc:
+                    LOG.warning("optional preprint lookup failed: %s", exc)
         if paper is None and crossref_budget:
             crossref_budget -= 1
             try:
@@ -586,16 +596,15 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
             except (OSError, ValueError) as exc:
                 LOG.warning("optional Crossref lookup failed: %s", exc)
         if paper is not None:
-            if not paper.get("abstract") and isinstance(prior.get("abstract"), str) and prior.get("abstract"):
-                paper["abstract"] = prior["abstract"]
-            if not isinstance(paper.get("abstract"), str) or not paper.get("abstract"):
-                paper.pop("abstract", None)
+            _preserve_abstract(paper, prior)
             result[canonical] = paper
             evidence.extend(links)
             if paper.get("source") == "crossref" and not paper.get("subjects"):
                 missing.append(canonical)
         else:
             unresolved.add(canonical)
+            if prior:
+                priors.setdefault(canonical, prior)
     if missing:
         try:
             enriched = sources.fetch_openalex_subjects(get, missing)
@@ -606,6 +615,16 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
                 if key in result:
                     result[key]["subjects"] = subjects
                     result[key]["fields"] = paper_ids.paper_fields(subjects)
+    if unresolved:
+        try:
+            fallback = sources.fetch_openalex_fallback(get, sorted(unresolved), now)
+        except (OSError, ValueError) as exc:
+            LOG.warning("optional OpenAlex fallback lookup failed: %s", exc)
+        else:
+            for key, paper in fallback.items():
+                _preserve_abstract(paper, priors.get(key) or {})
+                result[key] = paper
+                unresolved.discard(key)
     return result, unresolved, evidence
 
 

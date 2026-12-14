@@ -164,6 +164,12 @@ class OptionalSourceTests(unittest.TestCase):
             self.assertEqual(sources.get("https://api2.openreview.net/notes/search?term=x")[0], 429)
             self.assertEqual(len(calls), 1)
             calls.clear()
+            self.assertEqual(sources.get("https://api.biorxiv.org/details/biorxiv/10.1101/2026.01.01.123456/na")[0], 429)
+            self.assertEqual(len(calls), 1)
+            calls.clear()
+            self.assertEqual(sources.get("https://api.biorxiv.org/details/biorxiv/2026-12-12/2026-12-13/0")[0], 429)
+            self.assertEqual(len(calls), 3)
+            calls.clear()
             sources.get("https://hn.algolia.com/api/v1/search_by_date?x=1")
             self.assertEqual(len(calls), 3)
 
@@ -426,6 +432,148 @@ class OptionalSourceTests(unittest.TestCase):
         self.assertEqual(len(empty_urls), 1)
         with self.assertRaises(ValueError):
             sources.fetch_pubmed_preprints(lambda _url: (200, {}, b"{}"), now)
+
+    def test_crossref_accepts_posted_content_preprint_and_rejects_dataset_or_news(self):
+        now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        base = {
+            "DOI": "10.1101/preprint1",
+            "type": "posted-content",
+            "subtype": " Preprint ",
+            "title": ["  Preprint   Title "],
+            "author": [{"given": "Ada", "family": "Lovelace"}],
+            "published-online": {"date-parts": [[2026, 12, 1]]},
+        }
+        get = lambda _url: (200, {}, json.dumps({"message": base}).encode())
+        meta, evidence = sources.fetch_crossref(get, "doi:10.1101/preprint1", now)
+        self.assertEqual(meta["title"], "Preprint Title")
+        self.assertEqual(meta["source"], "crossref")
+        self.assertEqual(meta["page"], "https://doi.org/10.1101/preprint1")
+        self.assertEqual(evidence, [])
+
+        for bad_type, bad_subtype in (
+            ("posted-content", None),
+            ("posted-content", "other"),
+            ("dataset", None),
+            ("news-article", None),
+            ("journal-article", "News"),
+        ):
+            rec = dict(base, type=bad_type)
+            if bad_subtype is None:
+                rec.pop("subtype", None)
+            else:
+                rec["subtype"] = bad_subtype
+            self.assertEqual(
+                sources.fetch_crossref(lambda _url, r=rec: (200, {}, json.dumps({"message": r}).encode()),
+                                       "doi:10.1101/preprint1", now),
+                (None, []),
+            )
+
+    def test_openalex_fallback_batches_filters_and_normalizes_metadata(self):
+        from urllib.parse import parse_qs, urlsplit
+        now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
+        keys = [f"doi:10.5555/fb{i:02d}" for i in range(55)]
+        seen_urls = []
+        expected_select = "doi,title,type,publication_date,authorships,primary_topic,primary_location,best_oa_location,is_retracted"
+
+        def get(url):
+            seen_urls.append(url)
+            qs = parse_qs(urlsplit(url).query)
+            self.assertEqual(qs["per-page"], ["50"])
+            self.assertEqual(qs["select"], [expected_select])
+            if len(seen_urls) == 1:
+                results = [
+                    {
+                        "doi": "https://doi.org/10.5555/FB00",
+                        "title": "  Fallback   Article ",
+                        "type": "article",
+                        "publication_date": "2026-12-10",
+                        "authorships": [
+                            {"author": {"display_name": " Ada   Lovelace "}},
+                            {"author": {"display_name": "Grace Hopper"}},
+                        ],
+                        "primary_topic": {
+                            "field": {"display_name": "Computer Science"},
+                            "subfield": {"display_name": "Artificial Intelligence"},
+                        },
+                        "primary_location": {
+                            "source": {"display_name": "  Journal   of Tests "},
+                            "pdf_url": "https://example.org/primary.pdf",
+                        },
+                        "best_oa_location": {"pdf_url": "http://insecure.example/a.pdf"},
+                        "is_retracted": False,
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/fb01",
+                        "title": "Future Preprint",
+                        "type": "preprint",
+                        "publication_date": "2026-12-20",
+                        "authorships": [],
+                        "primary_topic": None,
+                        "primary_location": None,
+                        "best_oa_location": {"pdf_url": "https://example.org/best.pdf"},
+                        "is_retracted": True,
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/fb02",
+                        "title": "Dataset Should Be Filtered",
+                        "type": "dataset",
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/fb03",
+                        "title": "   ",
+                        "type": "article",
+                    },
+                    {
+                        "doi": "https://doi.org/10.5555/unrequested",
+                        "title": "Unrequested",
+                        "type": "article",
+                    },
+                ]
+            else:
+                results = [{
+                    "doi": "https://doi.org/10.5555/fb54",
+                    "title": "Second Batch",
+                    "type": "preprint",
+                    "publication_date": "bad-date",
+                    "authorships": None,
+                    "primary_topic": {"field": {"display_name": "Medicine"}},
+                    "primary_location": {"source": {"display_name": "   "}},
+                    "best_oa_location": None,
+                    "is_retracted": None,
+                }]
+            return 200, {}, json.dumps({"results": results}).encode()
+
+        self.assertEqual(sources.fetch_openalex_fallback(get, [], now), {})
+        self.assertEqual(seen_urls, [])
+
+        found = sources.fetch_openalex_fallback(get, keys + [keys[0]], now)
+        self.assertEqual(len(seen_urls), 2)
+        self.assertEqual(set(found), {"doi:10.5555/fb00", "doi:10.5555/fb01", "doi:10.5555/fb54"})
+        fb00 = found["doi:10.5555/fb00"]
+        self.assertEqual(fb00["title"], "Fallback Article")
+        self.assertEqual(fb00["authors"], "Ada Lovelace, Grace Hopper")
+        self.assertEqual(fb00["submitted_at"], "2026-12-10T00:00:00Z")
+        self.assertEqual(fb00["checked_at"], "2026-12-13T12:00:00Z")
+        self.assertEqual(fb00["subjects"], ["crossref:Artificial Intelligence", "crossref:Computer Science"])
+        self.assertEqual(fb00["fields"], ["computing"])
+        self.assertEqual(fb00["venue"], "Journal of Tests")
+        self.assertEqual(fb00["pdf"], "https://example.org/primary.pdf")
+        self.assertEqual(fb00["page"], "https://doi.org/10.5555/fb00")
+        self.assertEqual(fb00["source"], "crossref")
+        self.assertFalse(fb00["retracted"])
+
+        fb01 = found["doi:10.5555/fb01"]
+        self.assertIsNone(fb01["submitted_at"])
+        self.assertEqual(fb01["pdf"], "https://example.org/best.pdf")
+        self.assertTrue(fb01["retracted"])
+
+        fb54 = found["doi:10.5555/fb54"]
+        self.assertIsNone(fb54["submitted_at"])
+        self.assertIsNone(fb54["venue"])
+        self.assertFalse(fb54["retracted"])
+
+        with self.assertRaises(ValueError):
+            sources.fetch_openalex_fallback(get, ["2612.00001"], now)
 
 
 if __name__ == "__main__":
