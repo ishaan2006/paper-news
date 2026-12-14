@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1003,7 +1004,65 @@ def _openalex_subjects(topic):
     return sorted(subjects)
 
 
-def fetch_openalex_works(get, keys, *, include_retracted=True):
+PEOPLE_MAX_AUTHORS = 50
+PEOPLE_MAX_INSTITUTIONS = 5
+_OA_AUTHOR = re.compile(r"A[1-9][0-9]{3,11}")
+_ORCID = re.compile(r"[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]")
+
+
+def author_tokens(authors):
+    """Split the public authors string exactly as the site does."""
+    return [t.strip() for t in authors.split(",")] if authors else []
+
+
+def _name_words(name):
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z]+", " ", text).split()
+
+
+def match_people(authors, authorships):
+    """Map each name in the authors string to an OpenAlex author ID (or None), plus ORCID iDs and top institutions."""
+    rows = authorships if isinstance(authorships, list) else []
+    people = []
+    for entry in rows:
+        author = entry.get("author") if isinstance(entry, dict) else None
+        if not isinstance(author, dict) or not isinstance(author.get("display_name"), str):
+            continue
+        short = str(author.get("id") or "").rsplit("/", 1)[-1]
+        if not _OA_AUTHOR.fullmatch(short):
+            continue
+        orcid = str(author.get("orcid") or "").rsplit("/", 1)[-1]
+        people.append((short, _name_words(author["display_name"]), orcid if _ORCID.fullmatch(orcid) else None))
+    used, ids, orcids = set(), [], {}
+    for i, token in enumerate(author_tokens(authors)[:PEOPLE_MAX_AUTHORS]):
+        words, pick = _name_words(token), None
+        if words:
+            pick = next((j for j, person in enumerate(people) if j not in used and person[1] == words), None)
+            if pick is None and len(words) > 1:
+                # same surname and first initial, within two positions of the arXiv order
+                near = [j for j in range(max(0, i - 2), min(len(people), i + 3))
+                        if j not in used and len(people[j][1]) > 1
+                        and people[j][1][-1] == words[-1] and people[j][1][0][0] == words[0][0]]
+                pick = min(near, key=lambda j: (abs(j - i), j), default=None)
+        if pick is None:
+            ids.append(None)
+            continue
+        used.add(pick)
+        ids.append(people[pick][0])
+        if people[pick][2]:
+            orcids[people[pick][0]] = people[pick][2]
+    counts = {}
+    for entry in rows:
+        insts = entry.get("institutions") if isinstance(entry, dict) else None
+        for inst in insts if isinstance(insts, list) else []:
+            name = " ".join(str(inst.get("display_name") or "").split()) if isinstance(inst, dict) else ""
+            if name and len(name) <= 150:
+                counts[name] = counts.get(name, 0) + 1
+    institutions = [name for name, _n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))][:PEOPLE_MAX_INSTITUTIONS]
+    return {"ids": ids, "orcid": orcids, "institutions": institutions}
+
+
+def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
     """Fetch OpenAlex subjects and retraction status in batches of 50 for DOI or arXiv keys."""
     from scripts.paper_ids import doi_key
     requested = []
@@ -1025,6 +1084,8 @@ def fetch_openalex_works(get, keys, *, include_retracted=True):
     if not requested:
         return {}
     select = "doi,primary_topic,is_retracted" if include_retracted else "doi,primary_topic"
+    if people:
+        select += ",authorships"
     result = {}
     for start in range(0, len(requested), 50):
         batch = requested[start:start + 50]
@@ -1048,6 +1109,8 @@ def fetch_openalex_works(get, keys, *, include_retracted=True):
                 "subjects": _openalex_subjects(row.get("primary_topic")),
                 "retracted": row.get("is_retracted") is True,
             }
+            if people:
+                result[key]["authorships"] = row["authorships"] if isinstance(row.get("authorships"), list) else []
     return result
 
 

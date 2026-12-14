@@ -357,6 +357,28 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(bad_views)
 
+    def test_people_field_is_optional_and_strictly_validated(self):
+        doc = copy.deepcopy(FIXTURE)
+        paper_id = next(key for key, paper in doc["papers"].items() if paper["authors"])
+        tokens = [t.strip() for t in doc["papers"][paper_id]["authors"].split(",")]
+        ids = ["A5000000001"] + [None] * (len(tokens) - 1)
+        valid = {"ids": ids, "orcid": {"A5000000001": "0000-0002-1825-0097"}, "institutions": ["MIT"]}
+        doc["papers"][paper_id]["people"] = copy.deepcopy(valid)
+        self.assertIsNone(validate(doc))
+
+        bad_cases = {
+            "wrong ids length": {**valid, "ids": ids + [None]},
+            "non-OpenAlex id": {**valid, "ids": ["B123"] + ids[1:]},
+            "orcid key not in ids": {**valid, "orcid": {"A5000000009": "0000-0002-1825-0097"}},
+            "six institutions": {**valid, "institutions": ["A", "B", "C", "D", "E", "F"]},
+            "extra key": {**valid, "extra": 1},
+        }
+        for label, people in bad_cases.items():
+            bad = copy.deepcopy(doc)
+            bad["papers"][paper_id]["people"] = people
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                validate(bad)
+
 
 if __name__ == "__main__":
     unittest.main()

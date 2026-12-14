@@ -170,6 +170,7 @@ def _dated_edition(previous, source, fetch, now):
 HISTORY_HOURS = 170
 STORY_SOURCES = {"hn": "points", "lobsters": "points", "bsky": "engagement"}  # source -> the count each story accumulates
 OPENREVIEW_LOOKUPS = 20  # per build; ranked papers are checked at most once per UTC day
+PEOPLE_LOOKUPS = 500
 RXIV_REQUESTS = 20  # per server per build, including edition pages and DOI lookups
 
 
@@ -693,6 +694,29 @@ def _retractions(papers, get, old):
             paper["retracted"] = entry["retracted"] is True
 
 
+def _people(papers, get, old, now, aliases=None):
+    """Attach OpenAlex author IDs once per paper; unresolved papers retry in a rotating window."""
+    for key, paper in papers.items():
+        prior = _prior_paper(old, key, aliases).get("people")
+        # a revised author list invalidates the stored alignment
+        if isinstance(prior, dict) and isinstance(prior.get("ids"), list) and len(prior["ids"]) == min(
+                len(sources.author_tokens(paper.get("authors") or "")), sources.PEOPLE_MAX_AUTHORS):
+            paper["people"] = copy.deepcopy(prior)
+    due = sorted(key for key, paper in papers.items() if "people" not in paper)
+    if not due:
+        return
+    start = (now.hour * PEOPLE_LOOKUPS) % len(due)
+    due = (due[start:] + due[:start])[:PEOPLE_LOOKUPS]
+    try:
+        works = sources.fetch_openalex_works(get, due, include_retracted=False, people=True)
+    except (OSError, ValueError) as exc:
+        LOG.warning("optional OpenAlex author lookup failed: %s", exc)
+        return
+    for key, entry in works.items():
+        if key in papers:
+            papers[key]["people"] = sources.match_people(papers[key].get("authors") or "", entry["authorships"])
+
+
 def _log_build_summary(stats):
     """Write one compact, credential-free summary line for a build attempt."""
     LOG.info(
@@ -1047,6 +1071,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     referenced.update(row["id"] for row in new_rows)
     papers = {key: papers[key] for key in sorted(referenced) if key in papers}
     _retractions(papers, get, old)
+    _people(papers, get, old, now, aliases)
 
     code_checked = old.get("code_checked_at") if old else None
     should_fetch_code = not code_checked or code_checked[:10] != _stamp(now)[:10]

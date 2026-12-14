@@ -15,6 +15,8 @@ _DOI = re.compile(r"doi:10\.[0-9]{4,9}/[\x21-\x7e]+\Z", re.ASCII)
 _FEEDS = tuple(ARCHIVES) + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
 _NON_ARXIV_PREFIXES = ("biorxiv:", "medrxiv:", "crossref:", "europepmc:", "osf:", "pubmed:")
 _GENERATION = re.compile(r"[0-9a-f]{16,64}\Z", re.ASCII)
+_OA_AUTHOR = re.compile(r"A[1-9][0-9]{3,11}")
+_ORCID = re.compile(r"[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]")
 
 
 def _fail(message: str) -> None:
@@ -79,6 +81,31 @@ def _plain(value, where, empty=False):
         _fail(f"{where} must be collapsed plain text")
 
 
+def _people(people, authors, paper_id):
+    where = f"papers[{paper_id}].people"
+    _keys(people, ("ids", "orcid", "institutions"), where)
+    tokens = [t.strip() for t in authors.split(",")] if authors else []
+    ids = people["ids"]
+    if not isinstance(ids, list) or len(ids) != min(len(tokens), 50):
+        _fail(f"{where}.ids must have one entry per author name")
+    for value in ids:
+        if value is not None and (not isinstance(value, str) or not _OA_AUTHOR.fullmatch(value)):
+            _fail(f"{where}.ids entries must be OpenAlex author IDs or null")
+    orcid = people["orcid"]
+    if not isinstance(orcid, dict):
+        _fail(f"{where}.orcid must be an object")
+    for key, value in orcid.items():
+        if key not in ids or not isinstance(value, str) or not _ORCID.fullmatch(value):
+            _fail(f"{where}.orcid must map listed IDs to ORCID iDs")
+    institutions = people["institutions"]
+    if not isinstance(institutions, list) or len(institutions) > 5 or len(set(map(str, institutions))) != len(institutions):
+        _fail(f"{where}.institutions must be at most 5 unique names")
+    for name in institutions:
+        _plain(name, f"{where}.institutions")
+        if len(name) > 150:
+            _fail(f"{where}.institutions entry is too long")
+
+
 def _paper(record, paper_id, generated, internal=False):
     keys = ("title", "authors", "subjects", "version", "submitted_at", "code", "hn", "lobsters", "bsky",
             "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
@@ -86,6 +113,8 @@ def _paper(record, paper_id, generated, internal=False):
     expected = set(keys)
     if isinstance(record, dict) and "abstract" in record:
         expected.add("abstract")
+    if isinstance(record, dict) and "people" in record:
+        expected.add("people")
     _keys(record, expected, f"papers[{paper_id}]")
     s2 = record["s2"]
     if s2 is not None:
@@ -179,6 +208,8 @@ def _paper(record, paper_id, generated, internal=False):
         _plain(record["abstract"], f"papers[{paper_id}].abstract")
         if len(record["abstract"]) > 400:
             _fail(f"papers[{paper_id}].abstract is too long")
+    if "people" in record:
+        _people(record["people"], record["authors"], paper_id)
 
 
 def _ranked(view, name, generated, hot_hours, papers, weights):

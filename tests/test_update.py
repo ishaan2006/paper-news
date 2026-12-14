@@ -877,5 +877,64 @@ class UpdateIntegrationTests(unittest.TestCase):
                          "Short abstract. Second sentence.")
 
 
+class PeopleLookupTests(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 14, 0, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def _get(seen):
+        from urllib.parse import parse_qs, urlsplit
+
+        def get(url):
+            seen.append(url)
+            doi_urls = parse_qs(urlsplit(url).query)["filter"][0].removeprefix("doi:").split("|")
+            rows = [{"doi": doi_url, "authorships": [{"author": {
+                "id": "https://openalex.org/A5000000001", "display_name": "Jane Doe"}, "institutions": []}]}
+                for doi_url in doi_urls]
+            return 200, {}, json.dumps({"results": rows}).encode()
+        return get
+
+    def test_prior_people_is_carried_when_author_count_matches(self):
+        from scripts import update
+        prior = {"ids": ["A5000000001", None], "orcid": {}, "institutions": ["MIT"]}
+        papers = {"2612.00001": {"authors": "Jane Doe, Bob Ray"}}
+        old = {"papers": {"2612.00001": {"people": copy.deepcopy(prior)}}}
+        seen = []
+        update._people(papers, self._get(seen), old, self.NOW)
+        self.assertEqual(papers["2612.00001"]["people"], prior)
+        self.assertEqual(seen, [])
+
+    def test_prior_people_is_dropped_when_author_count_changes(self):
+        from scripts import update
+        prior = {"ids": ["A5000000001", None], "orcid": {}, "institutions": []}
+        papers = {"2612.00001": {"authors": "Jane Doe, Bob Ray, Ann Lee"}}
+        old = {"papers": {"2612.00001": {"people": prior}}}
+        seen = []
+        update._people(papers, self._get(seen), old, self.NOW)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(papers["2612.00001"]["people"]["ids"], ["A5000000001", None, None])
+
+    def test_lookup_failure_leaves_papers_without_people(self):
+        from scripts import update
+
+        def failing(url):
+            raise OSError("source unavailable")
+
+        papers = {"2612.00001": {"authors": "Jane Doe"}, "2612.00002": {"authors": "Bob Ray"}}
+        update._people(papers, failing, None, self.NOW)
+        self.assertNotIn("people", papers["2612.00001"])
+        self.assertNotIn("people", papers["2612.00002"])
+
+    def test_people_lookups_are_capped_per_build(self):
+        from unittest.mock import patch
+        from scripts import update
+        papers = {f"2612.0000{i}": {"authors": "Jane Doe"} for i in range(1, 6)}
+        seen = []
+        with patch.object(update, "PEOPLE_LOOKUPS", 2):
+            update._people(papers, self._get(seen), None, self.NOW)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(sorted(key for key, paper in papers.items() if "people" in paper),
+                         ["2612.00001", "2612.00002"])
+
+
 if __name__ == "__main__":
     unittest.main()

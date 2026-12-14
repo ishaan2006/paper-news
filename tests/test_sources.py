@@ -575,6 +575,50 @@ class OptionalSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sources.fetch_openalex_fallback(get, ["2612.00001"], now)
 
+    def test_match_people_aligns_names_ids_orcid_and_institutions(self):
+        def author(name, oid, orcid=None, insts=()):
+            node = {"id": "https://openalex.org/" + oid, "display_name": name}
+            if orcid:
+                node["orcid"] = "https://orcid.org/" + orcid
+            return {"author": node, "institutions": [{"display_name": i} for i in insts]}
+
+        rows = [
+            author("Jane Doe", "A5000000001", "0000-0002-1825-0097", ["MIT", "Google DeepMind"]),
+            author("Jose Nunez", "A5000000002", insts=["MIT"]),
+            author("John Smith", "A5000000003", insts=["Stanford University"]),
+            author("Team", "A5000000004", insts=["Zeta Lab", "Alpha Lab", "Beta Lab", "Gamma Lab", "Delta Lab", "Omega Lab"]),
+            {"author": {"id": "https://openalex.org/W123", "display_name": "Bad Row"}, "institutions": []},
+        ]
+        authors = "Jane Doe, :, Jos\u00e9 N\u00fa\u00f1ez, J. Smith, GLM-4. 5 Team, Bob Ray"
+        people = sources.match_people(authors, rows)
+        self.assertEqual(people["ids"], ["A5000000001", None, "A5000000002", "A5000000003", None, None])
+        self.assertEqual(people["orcid"], {"A5000000001": "0000-0002-1825-0097"})
+        self.assertEqual(people["institutions"],
+                         ["MIT", "Alpha Lab", "Beta Lab", "Delta Lab", "Gamma Lab"])
+        self.assertEqual(sources.match_people("", []), {"ids": [], "orcid": {}, "institutions": []})
+        many = sources.match_people(", ".join(f"Name {i}" for i in range(60)), [])
+        self.assertEqual(len(many["ids"]), 50)
+
+    def test_openalex_works_people_adds_authorships(self):
+        from urllib.parse import parse_qs, urlsplit
+        rows = [{"doi": "https://doi.org/10.48550/arXiv.2612.00001", "is_retracted": False, "primary_topic": None,
+                 "authorships": [{"author": {"id": "https://openalex.org/A5000000001", "display_name": "Jane Doe"},
+                                  "institutions": []}]},
+                {"doi": "https://doi.org/10.48550/arXiv.2612.00002", "is_retracted": False, "primary_topic": None}]
+        seen = []
+
+        def get(url):
+            seen.append(parse_qs(urlsplit(url).query)["select"][0])
+            return 200, {}, json.dumps({"results": rows}).encode()
+
+        plain = sources.fetch_openalex_works(get, ["2612.00001", "2612.00002"], include_retracted=False)
+        people = sources.fetch_openalex_works(get, ["2612.00001", "2612.00002"], include_retracted=False, people=True)
+        self.assertEqual(seen, ["doi,primary_topic", "doi,primary_topic,authorships"])
+        self.assertEqual(plain["2612.00001"], {"subjects": [], "retracted": False})
+        self.assertNotIn("authorships", plain["2612.00001"])
+        self.assertEqual(people["2612.00001"]["authorships"], rows[0]["authorships"])
+        self.assertEqual(people["2612.00002"]["authorships"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
