@@ -700,7 +700,8 @@ def _people(papers, get, old, now, aliases=None):
         prior_paper = _prior_paper(old, key, aliases)
         prior = prior_paper.get("people")
         # IDs align with name positions, so any change to the author list invalidates them
-        if isinstance(prior, dict) and prior_paper.get("authors") == paper.get("authors"):
+        # an all-unmatched record is retried: OpenAlex may have filled in its authorships since
+        if isinstance(prior, dict) and prior_paper.get("authors") == paper.get("authors") and any(prior.get("ids") or []):
             paper["people"] = copy.deepcopy(prior)
     due = sorted(key for key, paper in papers.items() if "people" not in paper)
     if not due:

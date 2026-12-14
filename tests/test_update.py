@@ -914,6 +914,15 @@ class PeopleLookupTests(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertEqual(papers["2612.00001"]["people"]["ids"], [None, "A5000000001"])
 
+    def test_all_unmatched_prior_is_retried(self):
+        from scripts import update
+        papers = {"2612.00001": {"authors": "Jane Doe"}}
+        old = {"papers": {"2612.00001": {"authors": "Jane Doe", "people": {"ids": [None], "orcid": {}, "institutions": []}}}}
+        seen = []
+        update._people(papers, self._get(seen), old, self.NOW)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(papers["2612.00001"]["people"]["ids"], ["A5000000001"])
+
     def test_unmatched_papers_stay_due(self):
         from scripts import update
         papers = {"2612.00001": {"authors": "Bob Ray"}}
