@@ -326,6 +326,134 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_author_pages_people_and_following(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { validPaper, parseHash, hashFor, authorTokens, normName, papersBy, "
+            "readFollowing, toggleFollow, isFollowing, getFollowing: () => following, "
+            "setDoc: d => { doc = d; }, setFollowing: f => { following = f; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema8_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+const noopEl = () => ({
+  classList: { add() {}, toggle() {} },
+  setAttribute() {},
+  getAttribute() { return 'false'; },
+  addEventListener() {},
+  append() {},
+  replaceChildren() {},
+  focus() {},
+});
+globalThis.window = {
+  scrollY: 0,
+  innerHeight: 800,
+  addEventListener() {},
+};
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  querySelector: () => noopEl(),
+  createElement: () => noopEl(),
+  createTextNode: text => ({ text }),
+  addEventListener() {},
+};
+globalThis.location = { hash: '' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+const FOLLOW_KEY = 'paper-news:following:v1';
+
+// people validation: optional key, strict shape
+const P = fixture.papers['2612.00001'];
+assert.strictEqual(ui.validPaper({ ...P }), true);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: { A5000000001: '0000-0002-1825-0097' }, institutions: ['MIT'] } }), true);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001'], orcid: {}, institutions: [] } }), false);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['B123', null], orcid: {}, institutions: [] } }), false);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: { A5000000002: '0000-0002-1825-0097' }, institutions: [] } }), false);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: { A5000000001: 'bad' }, institutions: [] } }), false);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: {}, institutions: ['a', 'b', 'c', 'd', 'e', 'f'] } }), false);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: null }), false);
+
+// author token and name normalization
+assert.deepStrictEqual(ui.authorTokens('A, :, B'), ['A', ':', 'B']);
+assert.deepStrictEqual(ui.authorTokens(''), []);
+assert.strictEqual(ui.normName(':'), '');
+assert.strictEqual(ui.normName('José Núñez'), 'jose nunez');
+
+// hashes round-trip through parseHash and hashFor
+for (const h of ['#author+a:Jane%20Doe+aid:A5012345678', '#author+a:Jane%20Doe', '#inst+i:Google%20DeepMind', '#following']) {
+  globalThis.location.hash = h;
+  assert.strictEqual(ui.hashFor(ui.parseHash()), h);
+}
+globalThis.location.hash = '#author+a:Jane%20Doe+aid:X1';
+assert.strictEqual(ui.parseHash().aid, undefined);
+globalThis.location.hash = '#author';
+assert.strictEqual(ui.parseHash().view, 'hot');
+globalThis.location.hash = '#author+a:Jane%20Doe+aid:A5012345678';
+assert.strictEqual(ui.parseHash().a, 'Jane Doe');
+assert.strictEqual(ui.parseHash().aid, 'A5012345678');
+
+// papersBy: OpenAlex ID plus unresolved same-name papers, or exact normalized name
+ui.setDoc({ papers: {
+  '2612.00001': { authors: 'Jane Doe, Bob Roe', submitted_at: '2026-12-01T00:00:00Z', people: { ids: ['A5000000001', 'A5000000003'], orcid: {}, institutions: [] } },
+  '2612.00002': { authors: 'Jane Doe', submitted_at: '2026-12-03T00:00:00Z', people: { ids: ['A5000000002'], orcid: {}, institutions: [] } },
+  '2612.00003': { authors: 'Jané Doe, Al Poe', submitted_at: '2026-12-02T00:00:00Z' },
+  '2612.00004': { authors: 'Jane Doer', submitted_at: '2026-12-04T00:00:00Z' } } });
+assert.deepStrictEqual(ui.papersBy('Jane Doe', 'A5000000001'), ['2612.00003', '2612.00001']);
+assert.deepStrictEqual(ui.papersBy('Jane Doe'), ['2612.00002', '2612.00003', '2612.00001']);
+assert.deepStrictEqual(ui.papersBy('Jane Do'), []);
+ui.setDoc(null); // async load() fails later and renders; keep it on the doc-less path
+
+// following storage: toggle, persist, drop malformed entries on read
+ui.readFollowing();
+assert.deepStrictEqual(ui.getFollowing(), []);
+ui.toggleFollow('Jane Doe', 'A5000000001');
+assert.strictEqual(ui.isFollowing('Jane Doe', 'A5000000001'), true);
+assert.strictEqual(JSON.parse(store.get(FOLLOW_KEY)).length, 1);
+ui.toggleFollow('Jane Doe', 'A5000000001');
+assert.strictEqual(ui.isFollowing('Jane Doe', 'A5000000001'), false);
+assert.deepStrictEqual(JSON.parse(store.get(FOLLOW_KEY)), []);
+store.set(FOLLOW_KEY, JSON.stringify([
+  { name: 'X', aid: 'bad', at: '2026-12-01T00:00:00Z' },
+  { name: 'Y', aid: null, at: '2026-12-01T00:00:00Z' },
+]));
+ui.setFollowing([]);
+ui.readFollowing();
+assert.deepStrictEqual(ui.getFollowing().map(f => f.name), ['Y']);
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def test_logo_svg_and_header_mark(self):
         self.assertTrue(LOGO_SVG.is_file(), "Expected site/logo.svg to exist")
         logo_svg = LOGO_SVG.read_text(encoding="utf-8")
@@ -865,7 +993,8 @@ const authLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '
 const find = (n, pred) => !n ? null : pred(n) ? n : (n.children || []).map(c => find(c, pred)).find(Boolean) || null;
 const shortSpan = find(authLi, n => n.className === 'authors');
 const fullSpan = find(authLi, n => n.className === 'authors hidden');
-assert.strictEqual(textOf(shortSpan), prefix + '…');
+// Short view cuts on whole author names (authorNodes), so the 3rd name that would overflow 117 chars is dropped.
+assert.strictEqual(textOf(shortSpan), 'X'.repeat(110) + '…');
 assert.ok(find(fullSpan, n => n.tagName === 'sup'), 'full author list should render $A^2$');
 assert.ok(!textOf(fullSpan).includes('$'), textOf(fullSpan));
 """
@@ -1406,7 +1535,7 @@ const findAll = (n, pred, out = []) => {
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
-assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved']);
+assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved', 'following']);
 globalThis.location.hash = '#interp+focus%3Aneuro+q:sae+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: 'interp', subject: 'focus:neuro', page: 2, q: 'sae' });
 assert.strictEqual(ui.hashFor({ view: 'interp', subject: 'focus:interp', page: 1 }), '#interp+focus%3Ainterp');
@@ -1482,7 +1611,7 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Interp & Neuro', 'Saved (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
 globalThis.location.hash = '#month';
 assert.strictEqual(ui.parseHash().view, 'month');
 ui.setDoc(doc);

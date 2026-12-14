@@ -111,7 +111,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .controls a,.controls button{font:inherit;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;padding:7px 14px;background:var(--card);border:1px solid var(--tagline);border-radius:5px;cursor:pointer}
 .controls a:hover,.controls button:hover{border-color:var(--border-hover)}
 .empty{padding:22px 0;color:var(--muted);font-size:13px}
-.status{min-height:24px}.hidden{display:none!important}.authors{white-space:pre-wrap}
+.status{min-height:24px}.profile{margin:0 0 14px;font-size:13px;line-height:1.6;color:var(--muted)}.profile:empty{display:none}.profile p{margin:4px 0}.profile a{color:var(--stats-link)}.more-count{color:var(--faint);font-size:11px}.author-link{color:inherit;text-decoration:none}.author-link:hover{text-decoration:underline}.hidden{display:none!important}.authors{white-space:pre-wrap}
 footer{margin-top:28px;padding:14px 0 0 36px;border-top:1px solid var(--line);color:var(--faint);font-size:12px;line-height:1.55}
 footer details{margin:4px 0}footer summary{cursor:pointer;color:var(--muted);font-weight:600}
 footer p{max-width:70ch;margin:6px 0}
@@ -162,6 +162,7 @@ footer p{max-width:70ch;margin:6px 0}
   <h1 id="results-heading" tabindex="-1">Papers</h1>
   <div class="shortcut-help hidden" id="shortcut-help" role="region" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> move</span><span><kbd>s</kbd> save</span><span><kbd>m</kbd> abstract</span><span><kbd>o</kbd>/<kbd>Enter</kbd> open</span><span><kbd>/</kbd> search</span><span><kbd>?</kbd> help</span><button type="button" id="shortcut-close" aria-label="Close shortcuts help">Close</button></div>
   <div class="notice" id="notice" role="status" aria-live="polite"></div>
+  <div class="profile hidden" id="profile"></div>
   <div class="saved-actions hidden" id="saved-actions"></div>
   <ol class="list" id="results"></ol>
   <div class="controls" id="controls"></div>
@@ -177,13 +178,17 @@ footer p{max-width:70ch;margin:6px 0}
 (() => {
   'use strict';
   const $ = s => document.querySelector(s),
-    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved'],
+    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved', 'following'],
     RANKED_VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
     FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
     SUBJECTS = [['Math', 'math'], ['Stats', 'stat'], ['Quantum', 'quant-ph'], ['Astro', 'astro-ph'], ['Bio', 'q-bio']],
     FIELDS = [['Computing', 'computing'], ['Math & statistics', 'math-stat'], ['Physics', 'physics'], ['Biology', 'biology'], ['Medicine', 'medicine'], ['Economics', 'economics'], ['Engineering', 'engineering']],
     KEY = 'paper-news:saved:v1',
+    FOLLOW_KEY = 'paper-news:following:v1',
+    PAGE_VIEWS = ['author', 'inst'],
+    OA_AUTHOR_RE = /^A[1-9]\d{3,11}$/,
+    ORCID_RE = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/,
     SUBJECT_RE = /^(astro-ph|cond-mat|cs|econ|eess|gr-qc|hep-ex|hep-lat|hep-ph|hep-th|math|math-ph|nlin|nucl-ex|nucl-th|physics|q-bio|q-fin|quant-ph|stat)(\.[A-Za-z]+(-[a-z]+)?)?$/,
     FIELD_RE = /^(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
     FIELD_FILTER_RE = /^field:(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
@@ -207,16 +212,27 @@ footer p{max-width:70ch;margin:6px 0}
   const validNonArxivSubject = s => typeof s === 'string' && NON_ARXIV_SUBJECT_RE.test(s) && !/\s{2,}|[^\S ]/.test(s);
   const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const authorTokens = a => typeof a === 'string' && a ? a.split(',').map(t => t.trim()) : [];
+  const normName = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  const authorIdAt = (p, i) => { const v = p?.people?.ids?.[i]; return typeof v === 'string' && OA_AUTHOR_RE.test(v) ? v : null; };
+  function validPeople(x, authors) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+    const n = Math.min(authorTokens(authors).length, 50);
+    return Array.isArray(x.ids) && x.ids.length === n && x.ids.every(v => v === null || typeof v === 'string' && OA_AUTHOR_RE.test(v))
+      && !!x.orcid && typeof x.orcid === 'object' && !Array.isArray(x.orcid) && Object.entries(x.orcid).every(([k, v]) => x.ids.includes(k) && typeof v === 'string' && ORCID_RE.test(v))
+      && Array.isArray(x.institutions) && x.institutions.length <= 5 && x.institutions.every(v => typeof v === 'string' && v.length > 0 && v.length <= 150);
+  }
   const isoDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
 
-  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', refreshFailed = false, updateWaiting = null, memoryWarning = false;
+  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', refreshFailed = false, updateWaiting = null, memoryWarning = false, following = [], followCorrupt = false, peopleIndex = null, peopleIndexDoc = null;
+  const oaAuthors = new Map();
 
   const validId = s => typeof s === 'string' && (/^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(s) || /^doi:10\.\d{4,9}\/[\x21-\x7e]+$/.test(s) && s === s.toLowerCase());
   const validIso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(s) && Number.isFinite(Date.parse(s));
 
   function parseHash() {
     let bits = location.hash.slice(1).split('+').map(x => { try { return decodeURIComponent(x); } catch { return ''; } }),
-      view = VIEWS.includes(bits[0]) ? bits[0] : 'hot',
+      view = VIEWS.includes(bits[0]) || PAGE_VIEWS.includes(bits[0]) ? bits[0] : 'hot',
       subject = bits.find((x, i) => i > 0 && (SUBJECT_RE.test(x) || FIELD_FILTER_RE.test(x) || FOCUS_FILTER_RE.test(x) || validNonArxivSubject(x))) || '',
       page = Number((bits.find(x => /^p[1-9]\d{0,5}$/.test(x)) || 'p1').slice(1)),
       qBit = bits.find((x, i) => i > 0 && x.startsWith('q:'));
@@ -224,6 +240,16 @@ footer p{max-width:70ch;margin:6px 0}
     const res = { view, subject, page: Math.min(page, 999999) };
     const q = qBit ? qBit.slice(2, 202).trim() : '';
     if (q) res.q = q;
+    const aBit = bits.find((x, i) => i > 0 && x.startsWith('a:')), aidBit = bits.find((x, i) => i > 0 && x.startsWith('aid:')), iBit = bits.find((x, i) => i > 0 && x.startsWith('i:'));
+    const home = doc?.hot_hours === 24 ? '24h' : 'hot';
+    if (view === 'author') {
+      const a = aBit ? aBit.slice(2, 202).trim() : '';
+      if (!normName(a)) res.view = home;
+      else { res.a = a; const aid = aidBit ? aidBit.slice(4) : ''; if (OA_AUTHOR_RE.test(aid)) res.aid = aid; }
+    } else if (view === 'inst') {
+      const inst = iBit ? iBit.slice(2, 152).trim() : '';
+      if (!inst) res.view = home; else res.i = inst;
+    }
     return res;
   }
 
@@ -245,7 +271,7 @@ footer p{max-width:70ch;margin:6px 0}
 
   function hashFor(s) {
     const q = typeof s.q === 'string' ? s.q.trim() : '';
-    return '#' + [s.view, s.subject ? encodeURIComponent(s.subject) : '', q ? 'q:' + encodeURIComponent(q) : '', s.page > 1 ? 'p' + s.page : ''].filter(Boolean).join('+');
+    return '#' + [s.view, s.subject ? encodeURIComponent(s.subject) : '', s.view === 'author' && s.a ? 'a:' + encodeURIComponent(s.a) : '', s.view === 'author' && s.aid ? 'aid:' + s.aid : '', s.view === 'inst' && s.i ? 'i:' + encodeURIComponent(s.i) : '', q ? 'q:' + encodeURIComponent(q) : '', s.page > 1 ? 'p' + s.page : ''].filter(Boolean).join('+');
   }
 
   function navigate(s, replace = false, focus = false) {
@@ -263,7 +289,7 @@ footer p{max-width:70ch;margin:6px 0}
   function validReview(r) { return !!r && typeof r === 'object' && (r.forum === null && r.venue === null || typeof r.forum === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(r.forum) && typeof r.venue === 'string' && r.venue.length <= 120); }
   function validS2(x) { return !!x && typeof x === 'object' && (x.url === null || typeof x.url === 'string' && /^https:\/\/www\.semanticscholar\.org\/paper\/[0-9a-f]{40}$/.test(x.url)) && [x.citations, x.influential].every(n => n === null || Number.isSafeInteger(n) && n >= 0) && (x.tldr === null || typeof x.tldr === 'string' && x.tldr.length <= 600); }
   function safeHttps(s) { if (typeof s !== 'string') return false; try { let u = new URL(s); return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password; } catch { return false; } }
-  function validPaper(p) { return !!p && typeof p === 'object' && !Array.isArray(p) && ['arxiv', 'biorxiv', 'medrxiv', 'crossref', 'europepmc', 'osf', 'pubmed'].includes(p.source) && safeHttps(p.page) && (p.pdf === null || safeHttps(p.pdf)) && Array.isArray(p.fields) && p.fields.every(x => FIELD_RE.test(x)) && (p.venue === null || typeof p.venue === 'string') && (p.s2 === null || validS2(p.s2)) && (p.hn === null || validHn(p.hn)) && (p.lobsters === null || validLobsters(p.lobsters)) && (p.bsky === null || validBsky(p.bsky)) && (p.openreview === null || validReview(p.openreview)) && typeof p.retracted === 'boolean' && typeof p.title === 'string' && (p.abstract === undefined || p.abstract === null || typeof p.abstract === 'string' && p.abstract.length <= 400) && Array.isArray(p.subjects) && (p.source === 'arxiv' ? p.subjects.length > 0 && p.subjects.every(x => typeof x === 'string' && SUBJECT_RE.test(x)) : p.subjects.every(validNonArxivSubject)) && (p.authors === null || typeof p.authors === 'string') && (p.code === null || typeof p.code === 'string' && safeCode(p.code)) && (p.submitted_at === null || validIso(p.submitted_at)); }
+  function validPaper(p) { return !!p && typeof p === 'object' && !Array.isArray(p) && ['arxiv', 'biorxiv', 'medrxiv', 'crossref', 'europepmc', 'osf', 'pubmed'].includes(p.source) && safeHttps(p.page) && (p.pdf === null || safeHttps(p.pdf)) && Array.isArray(p.fields) && p.fields.every(x => FIELD_RE.test(x)) && (p.venue === null || typeof p.venue === 'string') && (p.s2 === null || validS2(p.s2)) && (p.hn === null || validHn(p.hn)) && (p.lobsters === null || validLobsters(p.lobsters)) && (p.bsky === null || validBsky(p.bsky)) && (p.openreview === null || validReview(p.openreview)) && typeof p.retracted === 'boolean' && typeof p.title === 'string' && (p.abstract === undefined || p.abstract === null || typeof p.abstract === 'string' && p.abstract.length <= 400) && Array.isArray(p.subjects) && (p.source === 'arxiv' ? p.subjects.length > 0 && p.subjects.every(x => typeof x === 'string' && SUBJECT_RE.test(x)) : p.subjects.every(validNonArxivSubject)) && (p.authors === null || typeof p.authors === 'string') && (p.code === null || typeof p.code === 'string' && safeCode(p.code)) && (p.submitted_at === null || validIso(p.submitted_at)) && (p.people === undefined || validPeople(p.people, p.authors)); }
   function safeCode(s) { try { let u = new URL(s); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password && !u.search && !u.hash && /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u.pathname); } catch { return false; } }
 
   function validRankedView(v, papers) {
@@ -317,6 +343,49 @@ footer p{max-width:70ch;margin:6px 0}
     if (storageCorrupt) { memoryWarning = true; return; }
     try { localStorage.setItem(KEY, JSON.stringify(saved)); storageBad = false; memoryWarning = false; }
     catch { storageBad = memoryWarning = true; }
+  }
+
+  function readFollowing() {
+    try {
+      const raw = localStorage.getItem(FOLLOW_KEY);
+      if (raw === null) return;
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) { followCorrupt = true; return; }
+      following = data.filter(f => !!f && typeof f.name === 'string' && !!normName(f.name) && f.name.length <= 200 && (f.aid === null || typeof f.aid === 'string' && OA_AUTHOR_RE.test(f.aid)) && validIso(f.at));
+    } catch { followCorrupt = true; }
+  }
+  function writeFollowing() { if (followCorrupt) return; try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(following)); } catch {} }
+  const followKey = (name, aid) => aid || 'n:' + normName(name);
+  function isFollowing(name, aid) { const k = followKey(name, aid); return following.some(f => followKey(f.name, f.aid) === k); }
+  function toggleFollow(name, aid) {
+    const k = followKey(name, aid);
+    following = isFollowing(name, aid) ? following.filter(f => followKey(f.name, f.aid) !== k) : [{ name, aid: aid || null, at: new Date().toISOString() }, ...following];
+    writeFollowing();
+  }
+  const byNewest = (a, b) => (doc?.papers[b]?.submitted_at || '').localeCompare(doc?.papers[a]?.submitted_at || '') || a.localeCompare(b);
+  function peopleIdx() {
+    if (peopleIndex && peopleIndexDoc === doc) return peopleIndex;
+    const byId = new Map(), byName = new Map(), unresolvedByName = new Map(), add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
+    for (const [pid, p] of Object.entries(doc?.papers || {})) {
+      authorTokens(p.authors).forEach((t, i) => {
+        const n = normName(t);
+        if (!n) return;
+        add(byName, n, pid);
+        if (!p.people) add(unresolvedByName, n, pid);
+        const aid = authorIdAt(p, i);
+        if (aid) add(byId, aid, pid);
+      });
+    }
+    peopleIndexDoc = doc;
+    peopleIndex = { byId, byName, unresolvedByName };
+    return peopleIndex;
+  }
+  // With an OpenAlex ID: that ID's papers plus same-name papers OpenAlex has not resolved yet. Without: exact normalized name.
+  function papersBy(name, aid, sorted = true) {
+    const ix = peopleIdx(), n = normName(name), out = new Set();
+    if (aid) { for (const x of ix.byId.get(aid) || []) out.add(x); for (const x of ix.unresolvedByName.get(n) || []) out.add(x); }
+    else if (n) for (const x of ix.byName.get(n) || []) out.add(x);
+    return sorted ? [...out].sort(byNewest) : out;
   }
 
   async function load() {
@@ -394,7 +463,7 @@ footer p{max-width:70ch;margin:6px 0}
     const terms = (query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return true;
     if (!p) return false;
-    const hay = [id, p.title, p.authors, ...(p.subjects || []), ...(p.fields || []), p.venue, p.s2?.tldr, p.abstract].filter(Boolean).join(' ').toLowerCase();
+    const hay = [id, p.title, p.authors, ...(p.subjects || []), ...(p.fields || []), ...(p.people?.institutions || []), p.venue, p.s2?.tldr, p.abstract].filter(Boolean).join(' ').toLowerCase();
     return terms.every(t => hay.includes(t));
   }
 
@@ -489,17 +558,18 @@ footer p{max-width:70ch;margin:6px 0}
     : v === 'month' ? 'Month'
     : v === 'year' ? 'Year'
     : v === 'interp' ? 'Interp & Neuro'
+    : v === 'author' ? 'Author' : v === 'inst' ? 'Institution'
     : v[0].toUpperCase() + v.slice(1);
   function activeViews(s) {
     let views = doc?.hot_hours === 24 ? VIEWS.map(v => v === 'hot' ? '24h' : v).filter((v, i, arr) => arr.indexOf(v) === i) : VIEWS;
     const nav = $('#views');
     nav.replaceChildren();
     for (const v of views) {
-      let a = makeLink(`${viewLabel(v)}${v === 'saved' ? ` (${saved.length})` : ''}`, hashFor({ view: v, subject: s.subject, page: 1, ...(s.q ? { q: s.q } : {}) }));
+      let a = makeLink(`${viewLabel(v)}${v === 'saved' ? ` (${saved.length})` : v === 'following' ? ` (${following.length})` : ''}`, hashFor({ view: v, subject: s.subject, page: 1, ...(s.q ? { q: s.q } : {}) }));
       if (v === s.view) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
       nav.append(a);
     }
-    document.title = `Paper News · ${viewLabel(s.view)}${s.subject ? ' · ' + s.subject : ''}`;
+    document.title = `Paper News · ${s.view === 'author' ? s.a : s.view === 'inst' ? s.i : viewLabel(s.view)}${s.subject ? ' · ' + s.subject : ''}`;
   }
 
   function renderSubjects(s) {
@@ -546,6 +616,26 @@ footer p{max-width:70ch;margin:6px 0}
     if (s.view !== 'new' && (p.discussion === true || local?.discussion === true)) m.append(sep(), makeLink('Discussion', `https://huggingface.co/papers/${encodeURIComponent(id)}`));
   }
 
+  function authorNodes(p, id, maxChars = Infinity) {
+    const nodes = [], tokens = authorTokens(p.authors), self = canonical(id);
+    let used = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (i && used + t.length + 2 > maxChars) { nodes.push('…'); break; }
+      if (i) nodes.push(', ');
+      used += t.length + (i ? 2 : 0);
+      if (!normName(t)) { nodes.push(...mathText(t)); continue; }
+      const aid = authorIdAt(p, i), a = makeLink('', hashFor({ view: 'author', subject: '', page: 1, a: t, ...(aid ? { aid } : {}) }));
+      a.classList.add('author-link');
+      a.append(...mathText(t));
+      nodes.push(a);
+      const others = papersBy(t, aid, false);
+      const more = others.size - (others.has(self) ? 1 : 0);
+      if (more > 0) { const c = el('span', 'more-count', ` +${more}`); c.title = `${more} more ${more === 1 ? 'paper' : 'papers'} on Paper News`; nodes.push(c); }
+    }
+    return nodes;
+  }
+
   function paperRow(id, row, kind, rank, s, rankView = null) {
     id = canonical(id);
     const stored = currentPaper(id), local = saved.find(x => canonical(x.id) === id), p = stored || local;
@@ -562,13 +652,11 @@ footer p{max-width:70ch;margin:6px 0}
     if (authors) {
       let m = el('p', 'paper-meta');
       if (authors.length > 120) {
-        let cut = authors.slice(0, 117);
-        if ((cut.match(/\$/g) || []).length % 2) cut = cut.slice(0, cut.lastIndexOf('$'));
         let short = el('span', 'authors');
-        short.append(...mathText(cut), '…');
+        short.append(...authorNodes(p, id, 117));
         short.id = `authors-${id}`;
         let full = el('span', 'authors hidden');
-        full.append(...mathText(authors));
+        full.append(...authorNodes(p, id));
         full.id = `authors-full-${id}`;
         let b = el('button', '', 'Show authors');
         b.type = 'button';
@@ -582,7 +670,7 @@ footer p{max-width:70ch;margin:6px 0}
           b.textContent = open ? 'Show authors' : 'Hide authors';
         });
         m.append(short, full, b);
-      } else m.append(...mathText(authors));
+      } else m.append(...authorNodes(p, id));
       main.append(m);
     }
     if (s.view === 'interp') {
@@ -761,6 +849,97 @@ footer p{max-width:70ch;margin:6px 0}
     );
   }
 
+  async function loadOpenAlexAuthor(aid) {
+    if (!OA_AUTHOR_RE.test(aid) || oaAuthors.has(aid)) return;
+    oaAuthors.set(aid, 'loading');
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(`https://api.openalex.org/authors/${aid}?select=works_count,cited_by_count,summary_stats,last_known_institutions,orcid`, { signal: controller.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const j = await res.json(), count = v => Number.isSafeInteger(v) && v >= 0;
+      if (!j || !count(j.works_count) || !count(j.cited_by_count)) throw new Error('shape');
+      const insts = (Array.isArray(j.last_known_institutions) ? j.last_known_institutions : []).map(x => typeof x?.display_name === 'string' ? x.display_name.replace(/\s+/g, ' ').trim() : '').filter(x => x && x.length <= 150).slice(0, 3);
+      const orcid = typeof j.orcid === 'string' ? j.orcid.split('/').pop() : '';
+      oaAuthors.set(aid, { works: j.works_count, cites: j.cited_by_count, h: count(j.summary_stats?.h_index) ? j.summary_stats.h_index : null, insts, orcid: ORCID_RE.test(orcid) ? orcid : null });
+    } catch { oaAuthors.set(aid, 'failed'); }
+    finally { clearTimeout(timer); }
+    const s = active();
+    if (s.view === 'author' && s.aid === aid) render();
+  }
+
+  function renderProfile(s) {
+    const box = $('#profile');
+    if (!box) return;
+    box.replaceChildren();
+    box.classList.toggle('hidden', !['author', 'following'].includes(s.view) || !doc && s.view === 'author');
+    const line = (...parts) => { const p = el('p'); parts.filter(Boolean).forEach((x, i) => { if (i) p.append(sep()); p.append(x); }); box.append(p); };
+    const authorLink = (name, aid) => makeLink(name, hashFor({ view: 'author', subject: '', page: 1, a: name, ...(aid ? { aid } : {}) }));
+    if (s.view === 'following') {
+      if (!following.length) return;
+      const p = el('p', '', 'Following: ');
+      following.forEach((f, i) => {
+        if (i) p.append(sep());
+        const b = el('button', 'save', 'Unfollow');
+        b.type = 'button';
+        b.setAttribute('aria-label', `Unfollow ${f.name}`);
+        b.addEventListener('click', () => { toggleFollow(f.name, f.aid); render(); });
+        p.append(authorLink(f.name, f.aid), ' ', b);
+      });
+      box.append(p);
+      return;
+    }
+    if (s.view !== 'author' || !doc) return;
+    const ids = papersBy(s.a, s.aid, false), ranked = new Set();
+    let best = null;
+    for (const rv of RANKED_VIEWS) (doc.views?.[rv]?.rows || []).forEach((r, i) => {
+      const cid = canonical(r.id);
+      if (!ids.has(cid)) return;
+      ranked.add(cid);
+      if (!best || i + 1 < best.rank) best = { rank: i + 1, view: rv };
+    });
+    const followed = isFollowing(s.a, s.aid), fb = el('button', 'save', followed ? 'Following' : 'Follow');
+    fb.type = 'button';
+    fb.setAttribute('aria-pressed', String(followed));
+    fb.addEventListener('click', () => { toggleFollow(s.a, s.aid); render(); });
+    line(el('strong', '', `${ids.size} ${ids.size === 1 ? 'paper' : 'papers'} on Paper News`),
+      ranked.size ? el('span', '', `${ranked.size} in current rankings`) : null,
+      best ? el('span', '', `best rank #${best.rank} in ${viewLabel(best.view)}`) : null, fb);
+    let orcid = null;
+    if (s.aid) {
+      for (const pid of ids) { const o = doc.papers[pid]?.people?.orcid?.[s.aid]; if (o) { orcid = o; break; } }
+      const live = oaAuthors.get(s.aid);
+      if (!live) loadOpenAlexAuthor(s.aid);
+      else if (typeof live === 'object') {
+        orcid = orcid || live.orcid;
+        line(el('span', '', `${live.works.toLocaleString('en-US')} works · ${live.cites.toLocaleString('en-US')} citations${live.h === null ? '' : ` · h-index ${live.h}`} (OpenAlex)`),
+          ...live.insts.map(n => makeLink(n, hashFor({ view: 'inst', subject: '', page: 1, i: n }))));
+      }
+    }
+    const q = encodeURIComponent(s.a);
+    line(el('span', '', 'Find more:'),
+      makeLink('arXiv', `https://arxiv.org/search/?searchtype=author&query=${q}`),
+      makeLink('dblp', `https://dblp.org/search?q=${q}`),
+      makeLink('Semantic Scholar', `https://www.semanticscholar.org/search?q=${q}`),
+      makeLink('Google Scholar', `https://scholar.google.com/scholar?q=${encodeURIComponent(`author:"${s.a}"`)}`),
+      s.aid ? makeLink('OpenAlex', `https://openalex.org/authors/${s.aid}`) : null,
+      orcid && ORCID_RE.test(orcid) ? makeLink('ORCID', `https://orcid.org/${orcid}`) : null);
+    const self = normName(s.a), co = new Map();
+    for (const pid of ids) {
+      const p = doc.papers[pid];
+      authorTokens(p?.authors).forEach((t, i) => {
+        const n = normName(t), aid = authorIdAt(p, i);
+        if (!n || n === self || s.aid && aid === s.aid) return;
+        const key = aid || 'n:' + n, c = co.get(key) || { name: t, aid, n: 0 };
+        c.n++;
+        co.set(key, c);
+      });
+    }
+    const top = [...co.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 10);
+    if (top.length) line(el('span', '', 'Co-authors:'), ...top.map(c => { const a = authorLink(c.name, c.aid); if (c.n > 1) a.append(` (${c.n})`); return a; }));
+    if (s.aid && papersBy(s.a, null, false).size > ids.size) line(el('span', '', 'Matched by OpenAlex author ID. '), authorLink(s.a, null), el('span', '', 'shows every paper with this exact name.'));
+    if (!s.aid) line(el('span', '', 'Matched by exact name, so different people with the same name may be mixed together.'));
+  }
+
   function render(focus = false) {
     let s = active();
     if (location.hash && location.hash !== hashFor(s)) history.replaceState(null, '', hashFor(s));
@@ -778,6 +957,9 @@ footer p{max-width:70ch;margin:6px 0}
       : s.view === 'year' ? 'Ranked by Hugging Face vote gains over 365 days.'
       : s.view === 'new' ? 'Latest announcements across all available sources.'
       : s.view === 'interp' ? 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.'
+      : s.view === 'author' ? `Papers on Paper News by ${s.a}.`
+      : s.view === 'inst' ? `Papers on Paper News with an author at ${s.i}.`
+      : s.view === 'following' ? 'Papers by authors you follow. Follows stay in this browser.'
       : 'Papers saved in this browser.';
     const activeView = doc && RANKED_VIEWS.includes(s.view) ? doc.views[s.view] : null;
     const [stampText, stampDetail] = activeView ? [activeView.as_of ? `HF votes as of ${utc(activeView.as_of)} UTC` : 'Vote comparison unavailable', '']
@@ -792,6 +974,7 @@ footer p{max-width:70ch;margin:6px 0}
       : s.view === '6month' ? 'Top in 6 months'
       : s.view === 'year' ? 'Top this year'
       : s.view === 'interp' ? 'Interp & Neuro'
+      : s.view === 'author' ? s.a : s.view === 'inst' ? s.i
       : s.view[0].toUpperCase() + s.view.slice(1);
     let notice = $('#notice');
     notice.replaceChildren();
@@ -837,6 +1020,14 @@ footer p{max-width:70ch;margin:6px 0}
         const cid = canonical(row.id);
         if (!seen.has(cid)) { seen.add(cid); all.push({ id: cid, row, kind: 'new' }); }
       }
+    } else if (s.view === 'author') {
+      all = doc ? papersBy(s.a, s.aid).map(id => ({ id, row: null, kind: 'new' })) : [];
+    } else if (s.view === 'inst') {
+      all = doc ? Object.keys(doc.papers).filter(id => doc.papers[id].people?.institutions?.includes(s.i)).sort(byNewest).map(id => ({ id, row: null, kind: 'new' })) : [];
+    } else if (s.view === 'following') {
+      const ids = new Set();
+      if (doc) for (const f of following) for (const id of papersBy(f.name, f.aid, false)) ids.add(id);
+      all = [...ids].sort(byNewest).map(id => ({ id, row: null, kind: 'new' }));
     } else {
       all = saved.map(x => ({ id: x.id, row: null, kind: 'saved' }));
     }
@@ -855,6 +1046,7 @@ footer p{max-width:70ch;margin:6px 0}
     const start = (s.page - 1) * 30, pageRows = filtered.slice(start, start + 30), list = $('#results');
     list.replaceChildren();
     pageRows.forEach((x, i) => { let row = paperRow(x.id, x.row, x.kind, start + i + 1, s, x.rankView); if (row) list.append(row); });
+    renderProfile(s);
 
     const exportItems = s.view === 'saved'
       ? (filtered.length ? filtered.map(x => ({ ...saved.find(p => canonical(p.id) === canonical(x.id)), ...(currentPaper(x.id) || {}), id: canonical(x.id) })) : saved)
@@ -909,6 +1101,9 @@ footer p{max-width:70ch;margin:6px 0}
       if (s.q) { notice.append(clearSearchLink(s)); if (s.subject) notice.append(sep()); }
       if (s.subject) notice.append(makeLink('Clear filter', hashFor({ ...s, subject: '', page: 1 })));
     }
+    if (!filtered.length && doc && s.view === 'author') notice.append(el('span', '', s.q || s.subject ? 'No papers by this author match this filter. ' : 'No papers by this author in the current data. '));
+    if (!filtered.length && doc && s.view === 'inst') notice.append(el('span', '', 'No papers from this institution in the current data. '));
+    if (!filtered.length && s.view === 'following') notice.append(el('span', '', followCorrupt ? 'Followed authors could not be read from browser storage. ' : following.length ? 'No papers by followed authors in the current data. ' : 'Open an author and press Follow to see their papers here. '));
     if (!filtered.length && s.view === 'interp' && doc) {
       notice.append(el('span', '', s.q ? 'No ML interpretability or neurobiology papers match this search. ' : s.subject ? 'No ML interpretability or neurobiology papers for this filter. ' : 'No ML interpretability or neurobiology papers found across Hot, 24h, Week, or New. '));
       if (s.q) notice.append(clearSearchLink(s), sep());
@@ -995,9 +1190,10 @@ footer p{max-width:70ch;margin:6px 0}
 
   $('#brand').addEventListener('click', e => { e.preventDefault(); navigate({ view: doc?.hot_hours === 24 ? '24h' : 'hot', subject: '', page: 1 }); });
   window.addEventListener('hashchange', () => render());
-  window.addEventListener('storage', e => { if (e.key === KEY) { saved = []; storageBad = storageCorrupt = false; readSaved(); render(); } });
+  window.addEventListener('storage', e => { if (e.key === KEY) { saved = []; storageBad = storageCorrupt = false; readSaved(); render(); } if (e.key === FOLLOW_KEY) { following = []; followCorrupt = false; readFollowing(); render(); } });
   readSaved();
-  if (location.hash) { const s = parseHash(); if (!VIEWS.includes(location.hash.slice(1).split('+')[0])) history.replaceState(null, '', hashFor(s)); }
+  readFollowing();
+  if (location.hash) { const s = parseHash(); const x = location.hash.slice(1).split('+')[0]; if (!VIEWS.includes(x) && !PAGE_VIEWS.includes(x)) history.replaceState(null, '', hashFor(s)); }
   render();
   load();
   setInterval(() => {
