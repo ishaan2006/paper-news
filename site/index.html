@@ -220,11 +220,11 @@ footer p{max-width:70ch;margin:6px 0}
     const n = Math.min(authorTokens(authors).length, 50);
     return Array.isArray(x.ids) && x.ids.length === n && x.ids.every(v => v === null || typeof v === 'string' && OA_AUTHOR_RE.test(v))
       && !!x.orcid && typeof x.orcid === 'object' && !Array.isArray(x.orcid) && Object.entries(x.orcid).every(([k, v]) => x.ids.includes(k) && typeof v === 'string' && ORCID_RE.test(v))
-      && Array.isArray(x.institutions) && x.institutions.length <= 5 && x.institutions.every(v => typeof v === 'string' && v.length > 0 && v.length <= 150);
+      && Array.isArray(x.institutions) && x.institutions.length <= 5 && x.institutions.every(v => typeof v === 'string' && v.length > 0 && [...v].length <= 150);
   }
   const isoDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
 
-  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', refreshFailed = false, updateWaiting = null, memoryWarning = false, following = [], followCorrupt = false, peopleIndex = null, peopleIndexDoc = null;
+  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', refreshFailed = false, updateWaiting = null, memoryWarning = false, following = [], followCorrupt = false, followUnsaved = false, peopleIndex = null, peopleIndexDoc = null;
   const oaAuthors = new Map();
 
   const validId = s => typeof s === 'string' && (/^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(s) || /^doi:10\.\d{4,9}\/[\x21-\x7e]+$/.test(s) && s === s.toLowerCase());
@@ -354,7 +354,7 @@ footer p{max-width:70ch;margin:6px 0}
       following = data.filter(f => !!f && typeof f.name === 'string' && !!normName(f.name) && f.name.length <= 200 && (f.aid === null || typeof f.aid === 'string' && OA_AUTHOR_RE.test(f.aid)) && validIso(f.at));
     } catch { followCorrupt = true; }
   }
-  function writeFollowing() { if (followCorrupt) return; try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(following)); } catch {} }
+  function writeFollowing() { if (followCorrupt) { followUnsaved = true; return; } try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(following)); followUnsaved = false; } catch { followUnsaved = true; } }
   const followKey = (name, aid) => aid || 'n:' + normName(name);
   function isFollowing(name, aid) { const k = followKey(name, aid); return following.some(f => followKey(f.name, f.aid) === k); }
   function toggleFollow(name, aid) {
@@ -371,16 +371,16 @@ footer p{max-width:70ch;margin:6px 0}
         const n = normName(t);
         if (!n) return;
         add(byName, n, pid);
-        if (!p.people) add(unresolvedByName, n, pid);
         const aid = authorIdAt(p, i);
         if (aid) add(byId, aid, pid);
+        else add(unresolvedByName, n, pid);
       });
     }
     peopleIndexDoc = doc;
     peopleIndex = { byId, byName, unresolvedByName };
     return peopleIndex;
   }
-  // With an OpenAlex ID: that ID's papers plus same-name papers OpenAlex has not resolved yet. Without: exact normalized name.
+  // With an OpenAlex ID: that ID's papers plus same-name authors OpenAlex has not resolved yet. Without: exact normalized name.
   function papersBy(name, aid, sorted = true) {
     const ix = peopleIdx(), n = normName(name), out = new Set();
     if (aid) { for (const x of ix.byId.get(aid) || []) out.add(x); for (const x of ix.unresolvedByName.get(n) || []) out.add(x); }
@@ -617,14 +617,21 @@ footer p{max-width:70ch;margin:6px 0}
   }
 
   function authorNodes(p, id, maxChars = Infinity) {
+    // commas inside $…$ would split a formula into broken names; show it unlinked
+    if (/\$[^$]*,[^$]*\$/.test(p.authors)) {
+      let cut = p.authors.length > maxChars ? p.authors.slice(0, maxChars) : p.authors;
+      if ((cut.match(/\$/g) || []).length % 2) cut = cut.slice(0, cut.lastIndexOf('$'));
+      return [...mathText(cut), ...(cut.length < p.authors.length ? ['…'] : [])];
+    }
     const nodes = [], tokens = authorTokens(p.authors), self = canonical(id);
     let used = 0;
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i];
+      if (!i && t.length > maxChars) { nodes.push(t.slice(0, maxChars), '…'); break; }
       if (i && used + t.length + 2 > maxChars) { nodes.push('…'); break; }
       if (i) nodes.push(', ');
       used += t.length + (i ? 2 : 0);
-      if (!normName(t)) { nodes.push(...mathText(t)); continue; }
+      if (!normName(t) || t.length > 200) { nodes.push(...mathText(t)); continue; }
       const aid = authorIdAt(p, i), a = makeLink('', hashFor({ view: 'author', subject: '', page: 1, a: t, ...(aid ? { aid } : {}) }));
       a.classList.add('author-link');
       a.append(...mathText(t));
@@ -873,6 +880,7 @@ footer p{max-width:70ch;margin:6px 0}
     box.replaceChildren();
     box.classList.toggle('hidden', !['author', 'following'].includes(s.view) || !doc && s.view === 'author');
     const line = (...parts) => { const p = el('p'); parts.filter(Boolean).forEach((x, i) => { if (i) p.append(sep()); p.append(x); }); box.append(p); };
+    if ((s.view === 'author' || s.view === 'following') && followUnsaved) line(el('span', '', 'Follows could not be saved in this browser and will be lost on reload.'));
     const authorLink = (name, aid) => makeLink(name, hashFor({ view: 'author', subject: '', page: 1, a: name, ...(aid ? { aid } : {}) }));
     if (s.view === 'following') {
       if (!following.length) return;

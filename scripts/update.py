@@ -697,24 +697,33 @@ def _retractions(papers, get, old):
 def _people(papers, get, old, now, aliases=None):
     """Attach OpenAlex author IDs once per paper; unresolved papers retry in a rotating window."""
     for key, paper in papers.items():
-        prior = _prior_paper(old, key, aliases).get("people")
-        # a revised author list invalidates the stored alignment
-        if isinstance(prior, dict) and isinstance(prior.get("ids"), list) and len(prior["ids"]) == min(
-                len(sources.author_tokens(paper.get("authors") or "")), sources.PEOPLE_MAX_AUTHORS):
+        prior_paper = _prior_paper(old, key, aliases)
+        prior = prior_paper.get("people")
+        # IDs align with name positions, so any change to the author list invalidates them
+        if isinstance(prior, dict) and prior_paper.get("authors") == paper.get("authors"):
             paper["people"] = copy.deepcopy(prior)
     due = sorted(key for key, paper in papers.items() if "people" not in paper)
     if not due:
         return
     start = (now.hour * PEOPLE_LOOKUPS) % len(due)
     due = (due[start:] + due[:start])[:PEOPLE_LOOKUPS]
-    try:
-        works = sources.fetch_openalex_works(get, due, include_retracted=False, people=True)
-    except (OSError, ValueError) as exc:
-        LOG.warning("optional OpenAlex author lookup failed: %s", exc)
-        return
-    for key, entry in works.items():
-        if key in papers:
-            papers[key]["people"] = sources.match_people(papers[key].get("authors") or "", entry["authorships"])
+    failures = 0
+    for first in range(0, len(due), 50):
+        # one bad batch must not discard the others
+        try:
+            works = sources.fetch_openalex_works(get, due[first:first + 50], include_retracted=False, people=True)
+        except (OSError, ValueError) as exc:
+            LOG.warning("optional OpenAlex author lookup failed: %s", exc)
+            failures += 1
+            if failures >= 3:
+                return
+            continue
+        for key, entry in works.items():
+            if key in papers:
+                found = sources.match_people(papers[key].get("authors") or "", entry["authorships"])
+                # OpenAlex can list a new work before its authorships fill in; keep it due until a name matches
+                if any(found["ids"]):
+                    papers[key]["people"] = found
 
 
 def _log_build_summary(stats):

@@ -893,25 +893,48 @@ class PeopleLookupTests(unittest.TestCase):
             return 200, {}, json.dumps({"results": rows}).encode()
         return get
 
-    def test_prior_people_is_carried_when_author_count_matches(self):
+    def test_prior_people_is_carried_when_authors_are_unchanged(self):
         from scripts import update
         prior = {"ids": ["A5000000001", None], "orcid": {}, "institutions": ["MIT"]}
         papers = {"2612.00001": {"authors": "Jane Doe, Bob Ray"}}
-        old = {"papers": {"2612.00001": {"people": copy.deepcopy(prior)}}}
+        old = {"papers": {"2612.00001": {"authors": "Jane Doe, Bob Ray", "people": copy.deepcopy(prior)}}}
         seen = []
         update._people(papers, self._get(seen), old, self.NOW)
         self.assertEqual(papers["2612.00001"]["people"], prior)
         self.assertEqual(seen, [])
 
-    def test_prior_people_is_dropped_when_author_count_changes(self):
+    def test_prior_people_is_dropped_when_authors_change(self):
         from scripts import update
-        prior = {"ids": ["A5000000001", None], "orcid": {}, "institutions": []}
-        papers = {"2612.00001": {"authors": "Jane Doe, Bob Ray, Ann Lee"}}
-        old = {"papers": {"2612.00001": {"people": prior}}}
+        prior = {"ids": ["A5000000009", None], "orcid": {}, "institutions": []}
+        # same count, different people: the old alignment must not be reused
+        papers = {"2612.00001": {"authors": "Bob Ray, Jane Doe"}}
+        old = {"papers": {"2612.00001": {"authors": "Ann Lee, Bob Ray", "people": prior}}}
         seen = []
         update._people(papers, self._get(seen), old, self.NOW)
         self.assertEqual(len(seen), 1)
-        self.assertEqual(papers["2612.00001"]["people"]["ids"], ["A5000000001", None, None])
+        self.assertEqual(papers["2612.00001"]["people"]["ids"], [None, "A5000000001"])
+
+    def test_unmatched_papers_stay_due(self):
+        from scripts import update
+        papers = {"2612.00001": {"authors": "Bob Ray"}}
+        update._people(papers, self._get([]), None, self.NOW)
+        self.assertNotIn("people", papers["2612.00001"])
+
+    def test_failed_batch_keeps_other_batches(self):
+        from unittest.mock import patch
+        from scripts import update
+        papers = {f"2612.{i:05d}": {"authors": "Jane Doe"} for i in range(1, 101)}
+        good, calls = self._get([]), []
+
+        def flaky(url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise OSError("source unavailable")
+            return good(url)
+
+        update._people(papers, flaky, None, self.NOW)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sum("people" in paper for paper in papers.values()), 50)
 
     def test_lookup_failure_leaves_papers_without_people(self):
         from scripts import update

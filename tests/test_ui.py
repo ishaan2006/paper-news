@@ -385,6 +385,9 @@ const FOLLOW_KEY = 'paper-news:following:v1';
 const P = fixture.papers['2612.00001'];
 assert.strictEqual(ui.validPaper({ ...P }), true);
 assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: { A5000000001: '0000-0002-1825-0097' }, institutions: ['MIT'] } }), true);
+// 140 code points but 151 UTF-16 units: Python accepts it, so the site must too
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B', people: { ids: [null], orcid: {}, institutions: ['\u{20000}'.repeat(11) + 'a'.repeat(129)] } }), true);
+assert.strictEqual(ui.validPaper({ ...P, authors: 'A B', people: { ids: [null], orcid: {}, institutions: ['a'.repeat(151)] } }), false);
 assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001'], orcid: {}, institutions: [] } }), false);
 assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['B123', null], orcid: {}, institutions: [] } }), false);
 assert.strictEqual(ui.validPaper({ ...P, authors: 'A B, C D', people: { ids: ['A5000000001', null], orcid: { A5000000002: '0000-0002-1825-0097' }, institutions: [] } }), false);
@@ -420,6 +423,11 @@ ui.setDoc({ papers: {
 assert.deepStrictEqual(ui.papersBy('Jane Doe', 'A5000000001'), ['2612.00003', '2612.00001']);
 assert.deepStrictEqual(ui.papersBy('Jane Doe'), ['2612.00002', '2612.00003', '2612.00001']);
 assert.deepStrictEqual(ui.papersBy('Jane Do'), []);
+// a null slot in a resolved paper still counts as an unresolved same-name author
+ui.setDoc({ papers: {
+  '2612.00001': { authors: 'Jane Doe', submitted_at: '2026-12-01T00:00:00Z', people: { ids: ['A5000000001'], orcid: {}, institutions: [] } },
+  '2612.00005': { authors: 'Jane Doe, Al Poe', submitted_at: '2026-12-05T00:00:00Z', people: { ids: [null, 'A5000000009'], orcid: {}, institutions: [] } } } });
+assert.deepStrictEqual(ui.papersBy('Jane Doe', 'A5000000001'), ['2612.00005', '2612.00001']);
 ui.setDoc(null); // async load() fails later and renders; keep it on the doc-less path
 
 // following storage: toggle, persist, drop malformed entries on read
