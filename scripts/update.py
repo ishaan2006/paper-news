@@ -1007,11 +1007,10 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     views = {}
     old_views = old.get("views") if isinstance(old, dict) else {}
     old_views = old_views if isinstance(old_views, dict) else {}
-    has_old_range = {name: name in old_views for name in ("week", "month", "3month", "6month", "year")}
     for name, (end, base) in endpoints.items():
         hours = window_hours[name]
         candidate = provisional[name]
-        if name in has_old_range and candidate is None and not has_old_range[name]:
+        if name in ("week", "month", "3month", "6month", "year") and candidate is None and name not in old_views:
             continue
         if candidate is None:
             views[name] = _failed_view(old, name, hours, now)

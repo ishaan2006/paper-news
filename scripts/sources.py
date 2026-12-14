@@ -129,7 +129,7 @@ def get(url: str):
     if "/daily-papers/resolve/" in url: limit = LIMITS["code"]
     if is_arxiv and "api/query" in url: limit = LIMITS["xml"]
     if is_arxiv and _budget["arxiv"] >= 60: raise OSError("arXiv request budget exhausted")
-    if hub and _budget["hub"] >= 30 and _mode == "live": raise OSError("Hub request budget exhausted")
+    if hub and _budget["hub"] >= 350 and _mode == "live": raise OSError("Hub request budget exhausted")
     # OpenReview search and single-DOI rxiv detail lookups are optional; fail fast on timeouts/bursts.
     last = 0 if (host == "api2.openreview.net" or (host == "api.biorxiv.org" and url.endswith("/na"))) else 2
     for attempt in range(last + 1):
@@ -199,7 +199,7 @@ def commits(get, cutoff, oldest):
     url = COMMIT_URL
     visited, found = set(), []
     origin = urllib.parse.urlsplit(COMMIT_URL)
-    for _ in range(30):
+    for _ in range(300):
         if url in visited: raise ValueError("commit pagination cycle")
         visited.add(url)
         status, headers, body = get(url)
