@@ -62,10 +62,12 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **24h** | Same sources, independently measured over a full day | Weighted multi-source score (24h window) |
 | **Week** | Top movers measured over 7 days from rolling archive and story history | Weighted multi-source score (7-day window) |
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
+| **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across Hot, 24h, Week, and New | Hot → 24h → Week → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
 
-- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all five views.
+- **Fields:** `All`, `Computing`, `Math & statistics`, `Physics`, `Biology`, `Medicine`, `Economics`, and `Engineering` across all six views.
 - **CS & Tech:** `CS` (`cs.*`), `AI` (`cs.AI`), `ML` (`cs.LG`), `Cyber` (`cs.CR`), `NLP` (`cs.CL`), `Vision` (`cs.CV`), `Robotics` (`cs.RO`), `Software` (`cs.SE`), `Systems` (`cs.DC`), `Agents` (`cs.MA`), and `Graphics` (`cs.GR`).
+- **Focus:** `ML Interp` · `Neurobio` (`focus:interp`, `focus:neuro`) topic filters across any view.
 - **More:** `Math`, `Stats`, `Quantum`, `Astro`, `Bio`, plus a full subject & server-category dropdown.
 - **Search & Shortcuts:** Instant browser search across titles, authors, abstracts, TLDRs, venues, and subjects (`/` to focus, `j`/`k` to move, `s` to save, `m` to toggle `More`, `o` to open, `?` for help), plus an RSS feed at [`feed.xml`](https://ishaan2006.github.io/paper-news/feed.xml).
 

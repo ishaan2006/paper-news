@@ -88,6 +88,8 @@ h1:focus{outline:none}h1:focus-visible{outline:3px solid var(--focus);outline-of
 .paper-meta{margin:0 0 5px;color:var(--muted);font-size:13px;line-height:1.5}
 .paper-meta .tag{display:inline-block;margin:1px 5px 1px 0;padding:2px 5px;font-size:10.5px;line-height:1.25;color:var(--tag-ink);text-decoration:none;background:var(--tag-bg);border:1px solid var(--tagline);border-radius:3px}
 .paper-meta .tag:hover{border-color:var(--border-hover);color:var(--ink)}
+.paper-meta .focus-tag{background:var(--saved-bg);color:var(--saved-ink);border-color:var(--saved-border);font-weight:650}
+.paper-meta .focus-tag:hover{border-color:var(--orange);color:var(--saved-ink)}
 .retracted{display:inline-block;margin-left:6px;padding:1px 6px;font-size:10.5px;font-weight:700;line-height:1.25;letter-spacing:.03em;text-transform:uppercase;color:var(--retracted-ink);background:var(--retracted-bg);border:1px solid var(--retracted-border);border-radius:3px;vertical-align:1px}
 .paper-meta button{font:inherit;font-size:12px;margin-left:6px;padding:0;border:0;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--link-underline);text-underline-offset:2px;cursor:pointer}
 .paper-stats{margin:0;color:var(--stats-ink);font-size:12.5px;line-height:1.6}
@@ -171,20 +173,34 @@ footer p{max-width:70ch;margin:6px 0}
 (() => {
   'use strict';
   const $ = s => document.querySelector(s),
-    VIEWS = ['hot', '24h', 'week', 'new', 'saved'],
+    VIEWS = ['hot', '24h', 'week', 'new', 'interp', 'saved'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
+    FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
     SUBJECTS = [['Math', 'math'], ['Stats', 'stat'], ['Quantum', 'quant-ph'], ['Astro', 'astro-ph'], ['Bio', 'q-bio']],
     FIELDS = [['Computing', 'computing'], ['Math & statistics', 'math-stat'], ['Physics', 'physics'], ['Biology', 'biology'], ['Medicine', 'medicine'], ['Economics', 'economics'], ['Engineering', 'engineering']],
     KEY = 'paper-news:saved:v1',
     SUBJECT_RE = /^(astro-ph|cond-mat|cs|econ|eess|gr-qc|hep-ex|hep-lat|hep-ph|hep-th|math|math-ph|nlin|nucl-ex|nucl-th|physics|q-bio|q-fin|quant-ph|stat)(\.[A-Za-z]+(-[a-z]+)?)?$/,
     FIELD_RE = /^(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
     FIELD_FILTER_RE = /^field:(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
+    FOCUS_FILTER_RE = /^focus:(interp|neuro)$/,
     NON_ARXIV_SUBJECT_RE = /^(biorxiv|medrxiv|crossref|europepmc|osf|pubmed):[^\s\x00-\x1f\x7f](?:[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f])?$/,
     NON_ARXIV_FEEDS = ['biorxiv', 'medrxiv', 'europepmc', 'osf', 'pubmed'],
-    FEED_NAMES = { biorxiv: 'bioRxiv', medrxiv: 'medRxiv', europepmc: 'Europe PMC', osf: 'OSF', pubmed: 'PubMed' };
+    FEED_NAMES = { biorxiv: 'bioRxiv', medrxiv: 'medRxiv', europepmc: 'Europe PMC', osf: 'OSF', pubmed: 'PubMed' },
+    INTERP_RE = /\b(?:mechanistic interpretability|sparse[- ]autoencoders?|activation patching|steering vectors?|feature steering|logit[- ]lens|induction heads?|monosemantic(?:ity)?|polysemantic(?:ity)?|superposition|dictionary learning|transcoders?|concept bottlenecks?|saliency maps?|feature attributions?|explainable ai|xai|explainability|interpretability|interpretable)\b/i,
+    INTERP_CS_RE = /\b(?:probing|circuit discovery|representation analysis)\b/i,
+    NEURO_RE = /\b(?:neurobiolog[a-z]*|neuroscienc[a-z]*|neuroimaging|neural circuit[a-z]*|connectom[a-z]*|electrophysiolog[a-z]*|synap[a-z]*|hippocamp[a-z]*|cortex|cortical|dendrit[a-z]*|spike trains?|fmri|eeg|meg|optogenetic[a-z]*|axon[a-z]*|astrocyte[a-z]*|glia[a-z]*|neuron[a-z]*|brain[- ]computer|subicular|mechanosensory|oxytocin|dopamin[a-z]*|seroton[a-z]*|striat[a-z]*|amygdala|cerebell[a-z]*|thalam[a-z]*)\b/i;
 
+  function matchFocus(paper) {
+    if (!paper || typeof paper !== 'object') return { interp: false, neuro: false };
+    const subs = paper.subjects || [], fields = paper.fields || [];
+    const text = [paper.title, paper.s2?.tldr, paper.abstract, paper.venue].filter(Boolean).join(' ');
+    const isComputingML = fields.includes('computing') || subs.some(x => x === 'cs' || x.startsWith('cs.') || x === 'stat.ML');
+    const interp = INTERP_RE.test(text) || (isComputingML && INTERP_CS_RE.test(text));
+    const neuro = subs.some(x => x === 'q-bio.NC' || /neuro/i.test(x)) || NEURO_RE.test(text);
+    return { interp, neuro };
+  }
   const validNonArxivSubject = s => typeof s === 'string' && NON_ARXIV_SUBJECT_RE.test(s) && !/\s{2,}|[^\S ]/.test(s);
-  const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
+  const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const isoDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
 
@@ -196,7 +212,7 @@ footer p{max-width:70ch;margin:6px 0}
   function parseHash() {
     let bits = location.hash.slice(1).split('+').map(x => { try { return decodeURIComponent(x); } catch { return ''; } }),
       view = VIEWS.includes(bits[0]) ? bits[0] : 'hot',
-      subject = bits.find((x, i) => i > 0 && (SUBJECT_RE.test(x) || FIELD_FILTER_RE.test(x) || validNonArxivSubject(x))) || '',
+      subject = bits.find((x, i) => i > 0 && (SUBJECT_RE.test(x) || FIELD_FILTER_RE.test(x) || FOCUS_FILTER_RE.test(x) || validNonArxivSubject(x))) || '',
       page = Number((bits.find(x => /^p[1-9]\d{0,5}$/.test(x)) || 'p1').slice(1)),
       qBit = bits.find((x, i) => i > 0 && x.startsWith('q:'));
     if (doc?.hot_hours === 24 && view === 'hot') view = '24h';
@@ -462,16 +478,17 @@ footer p{max-width:70ch;margin:6px 0}
     }
   }
 
+  const viewLabel = v => v === '24h' ? '24h' : v === 'interp' ? 'Interp & Neuro' : v[0].toUpperCase() + v.slice(1);
   function activeViews(s) {
-    let views = doc?.hot_hours === 24 ? ['24h', 'week', 'new', 'saved'] : VIEWS;
+    let views = doc?.hot_hours === 24 ? ['24h', 'week', 'new', 'interp', 'saved'] : VIEWS;
     const nav = $('#views');
     nav.replaceChildren();
     for (const v of views) {
-      let a = makeLink(`${v === '24h' ? '24h' : v[0].toUpperCase() + v.slice(1)}${v === 'saved' ? ` (${saved.length})` : ''}`, hashFor({ view: v, subject: s.subject, page: 1, ...(s.q ? { q: s.q } : {}) }));
+      let a = makeLink(`${viewLabel(v)}${v === 'saved' ? ` (${saved.length})` : ''}`, hashFor({ view: v, subject: s.subject, page: 1, ...(s.q ? { q: s.q } : {}) }));
       if (v === s.view) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
       nav.append(a);
     }
-    document.title = `Paper News · ${s.view === '24h' ? '24h' : s.view[0].toUpperCase() + s.view.slice(1)}${s.subject ? ' · ' + s.subject : ''}`;
+    document.title = `Paper News · ${viewLabel(s.view)}${s.subject ? ' · ' + s.subject : ''}`;
   }
 
   function renderSubjects(s) {
@@ -487,7 +504,7 @@ footer p{max-width:70ch;margin:6px 0}
       }
       return row;
     };
-    const fieldsRow = makeRow('Fields:', [['All', ''], ...FIELDS], 'field:'), csRow = makeRow('CS & Tech:', CS_TOPICS), moreRow = makeRow('More:', SUBJECTS);
+    const fieldsRow = makeRow('Fields:', [['All', ''], ...FIELDS], 'field:'), csRow = makeRow('CS & Tech:', CS_TOPICS), focusRow = makeRow('Focus:', FOCUS_TOPICS, 'focus:'), moreRow = makeRow('More:', SUBJECTS);
     let all = new Set([...(doc ? Object.values(doc.papers).flatMap(p => p.subjects) : []), ...saved.flatMap(p => p.subjects), ...(s.subject && (SUBJECT_RE.test(s.subject) || validNonArxivSubject(s.subject)) ? [s.subject] : [])]);
     let label = el('label', '', 'More subjects '), select = document.createElement('select');
     select.setAttribute('aria-label', 'More subjects');
@@ -499,13 +516,23 @@ footer p{max-width:70ch;margin:6px 0}
     select.addEventListener('change', () => navigate({ ...s, subject: select.value, page: 1 }));
     label.append(select);
     moreRow.append(label);
-    root.replaceChildren(fieldsRow, csRow, moreRow);
+    root.replaceChildren(fieldsRow, csRow, focusRow, moreRow);
   }
 
   function sep() { let d = el('span', 'dot', ' · '); d.setAttribute('aria-hidden', 'true'); return d; }
   function voteDetails(row) { let d = el('details'), sum = el('summary', '', 'Vote history'), p = el('p', '', `${row.before.toLocaleString('en-US')} at ${new Date(row.from).toISOString().replace('.000Z', 'Z')}; ${row.total.toLocaleString('en-US')} at ${new Date(row.as_of).toISOString().replace('.000Z', 'Z')}`); d.append(sum, p); return d; }
+  function appendMetaLinks(m, p, id, local, s) {
+    appendPaperLinks(m, p, id);
+    if (p.code && safeCode(p.code)) m.append(sep(), makeLink('Code', p.code));
+    if (validHn(p.hn)) m.append(sep(), makeLink(`HN ${p.hn.points} ${p.hn.points === 1 ? 'pt' : 'pts'} · ${p.hn.comments} ${p.hn.comments === 1 ? 'comment' : 'comments'}`, `https://news.ycombinator.com/item?id=${p.hn.id}`));
+    if (validLobsters(p.lobsters)) m.append(sep(), makeLink(`Lobste.rs ${p.lobsters.points} ${p.lobsters.points === 1 ? 'pt' : 'pts'} · ${p.lobsters.comments} ${p.lobsters.comments === 1 ? 'comment' : 'comments'}`, `https://lobste.rs/s/${p.lobsters.id}`));
+    if (validBsky(p.bsky)) { const [did, rkey] = p.bsky.post.split('/'); m.append(sep(), makeLink(`Bluesky ${p.bsky.engagement} ${p.bsky.engagement === 1 ? 'reaction' : 'reactions'}`, `https://bsky.app/profile/${did}/post/${rkey}`)); }
+    if (validReview(p.openreview) && p.openreview.forum) m.append(sep(), makeLink(`OpenReview · ${p.openreview.venue.replace(' Conference ', ' ')}`, `https://openreview.net/forum?id=${encodeURIComponent(p.openreview.forum)}`));
+    if (validS2(p.s2) && p.s2.url) m.append(sep(), makeLink(p.s2.citations === null ? 'Semantic Scholar' : `Semantic Scholar · ${p.s2.citations.toLocaleString('en-US')} ${p.s2.citations === 1 ? 'citation' : 'citations'}`, p.s2.url));
+    if (s.view !== 'new' && (p.discussion === true || local?.discussion === true)) m.append(sep(), makeLink('Discussion', `https://huggingface.co/papers/${encodeURIComponent(id)}`));
+  }
 
-  function paperRow(id, row, kind, rank, s) {
+  function paperRow(id, row, kind, rank, s, rankView = null) {
     id = canonical(id);
     const stored = currentPaper(id), local = saved.find(x => canonical(x.id) === id), p = stored || local;
     if (!p) return null;
@@ -544,6 +571,21 @@ footer p{max-width:70ch;margin:6px 0}
       } else m.append(...mathText(authors));
       main.append(m);
     }
+    if (s.view === 'interp') {
+      const f = matchFocus(p), tags = [];
+      if (f.interp) tags.push(['ML Interp', 'focus:interp']);
+      if (f.neuro) tags.push(['Neurobio', 'focus:neuro']);
+      if (tags.length) {
+        let m = el('p', 'paper-meta');
+        tags.forEach(([lbl, code]) => {
+          let t = makeLink(lbl, hashFor({ ...s, subject: code, page: 1 }));
+          t.classList.add('tag');
+          t.classList.add('focus-tag');
+          m.append(t);
+        });
+        main.append(m);
+      }
+    }
     const subjects = p.subjects || [];
     if (subjects.length) {
       let m = el('p', 'paper-meta');
@@ -576,28 +618,23 @@ footer p{max-width:70ch;margin:6px 0}
       });
       main.append(moreBtn, absEl);
     }
-    if (['hot', '24h', 'week'].includes(s.view)) {
-      let m = el('p', 'paper-stats'), hf = row.hf, hn = row.gains.hn, lb = row.gains.lobsters, baseline = doc.views[s.view].baseline, parts = [];
-      if (hf) parts.push(el('strong', '', `+${vote(hf.total - hf.before)} in ${span(hf.from, doc.views[s.view].as_of)}`), document.createTextNode(`${hf.total.toLocaleString('en-US')} total`));
+    const rv = kind === 'rank' ? (rankView || (['hot', '24h', 'week'].includes(s.view) ? s.view : null)) : null;
+    const rankedView = rv ? doc?.views?.[rv] : null;
+    if (kind === 'rank' && rankedView) {
+      let m = el('p', 'paper-stats'), hf = row.hf, hn = row.gains.hn, lb = row.gains.lobsters, baseline = rankedView.baseline, parts = [];
+      if (hf) parts.push(el('strong', '', `+${vote(hf.total - hf.before)} in ${span(hf.from, rankedView.as_of)}`), document.createTextNode(`${hf.total.toLocaleString('en-US')} total`));
       if (hn) parts.push(el('strong', '', `+${hn.toLocaleString('en-US')} HN ${hn === 1 ? 'pt' : 'pts'}`));
       if (lb) parts.push(el('strong', '', `+${lb.toLocaleString('en-US')} Lobste.rs ${lb === 1 ? 'pt' : 'pts'}`));
       const bs = row.gains.bsky;
       if (bs) parts.push(el('strong', '', `+${bs.toLocaleString('en-US')} Bluesky ${bs === 1 ? 'reaction' : 'reactions'}`));
       parts.forEach((x, i) => { if (i) m.append(sep()); m.append(x); });
       if (hf && Date.parse(hf.from) > Date.parse(baseline)) m.append(sep(), el('span', 'short', 'Shorter history'));
-      appendPaperLinks(m, p, id);
-      if (p.code && safeCode(p.code)) m.append(sep(), makeLink('Code', p.code));
-      if (validHn(p.hn)) m.append(sep(), makeLink(`HN ${p.hn.points} ${p.hn.points === 1 ? 'pt' : 'pts'} · ${p.hn.comments} ${p.hn.comments === 1 ? 'comment' : 'comments'}`, `https://news.ycombinator.com/item?id=${p.hn.id}`));
-      if (validLobsters(p.lobsters)) m.append(sep(), makeLink(`Lobste.rs ${p.lobsters.points} ${p.lobsters.points === 1 ? 'pt' : 'pts'} · ${p.lobsters.comments} ${p.lobsters.comments === 1 ? 'comment' : 'comments'}`, `https://lobste.rs/s/${p.lobsters.id}`));
-      if (validBsky(p.bsky)) { const [did, rkey] = p.bsky.post.split('/'); m.append(sep(), makeLink(`Bluesky ${p.bsky.engagement} ${p.bsky.engagement === 1 ? 'reaction' : 'reactions'}`, `https://bsky.app/profile/${did}/post/${rkey}`)); }
-      if (validReview(p.openreview) && p.openreview.forum) m.append(sep(), makeLink(`OpenReview · ${p.openreview.venue.replace(' Conference ', ' ')}`, `https://openreview.net/forum?id=${encodeURIComponent(p.openreview.forum)}`));
-      if (validS2(p.s2) && p.s2.url) m.append(sep(), makeLink(p.s2.citations === null ? 'Semantic Scholar' : `Semantic Scholar · ${p.s2.citations.toLocaleString('en-US')} ${p.s2.citations === 1 ? 'citation' : 'citations'}`, p.s2.url));
-      if (s.view !== 'new' && (p.discussion === true || local?.discussion === true)) m.append(sep(), makeLink('Discussion', `https://huggingface.co/papers/${encodeURIComponent(id)}`));
-      if (hf) m.append(sep(), voteDetails({ ...hf, as_of: doc.views[s.view].as_of }));
+      appendMetaLinks(m, p, id, local, s);
+      if (hf) m.append(sep(), voteDetails({ ...hf, as_of: rankedView.as_of }));
       main.append(m);
     } else {
       let m = el('p', 'paper-stats');
-      if (s.view === 'new') {
+      if (kind === 'new') {
         const date = row?.date || p.submitted_at?.slice(0, 10);
         if (date) {
           let t = document.createElement('time');
@@ -612,14 +649,7 @@ footer p{max-width:70ch;margin:6px 0}
         t.textContent = `Saved ${utc(local.saved_at, { day: 'numeric', month: 'short', year: 'numeric' })}`;
         m.append(t);
       }
-      appendPaperLinks(m, p, id);
-      if (p.code && safeCode(p.code)) m.append(sep(), makeLink('Code', p.code));
-      if (validHn(p.hn)) m.append(sep(), makeLink(`HN ${p.hn.points} ${p.hn.points === 1 ? 'pt' : 'pts'} · ${p.hn.comments} ${p.hn.comments === 1 ? 'comment' : 'comments'}`, `https://news.ycombinator.com/item?id=${p.hn.id}`));
-      if (validLobsters(p.lobsters)) m.append(sep(), makeLink(`Lobste.rs ${p.lobsters.points} ${p.lobsters.points === 1 ? 'pt' : 'pts'} · ${p.lobsters.comments} ${p.lobsters.comments === 1 ? 'comment' : 'comments'}`, `https://lobste.rs/s/${p.lobsters.id}`));
-      if (validBsky(p.bsky)) { const [did, rkey] = p.bsky.post.split('/'); m.append(sep(), makeLink(`Bluesky ${p.bsky.engagement} ${p.bsky.engagement === 1 ? 'reaction' : 'reactions'}`, `https://bsky.app/profile/${did}/post/${rkey}`)); }
-      if (validReview(p.openreview) && p.openreview.forum) m.append(sep(), makeLink(`OpenReview · ${p.openreview.venue.replace(' Conference ', ' ')}`, `https://openreview.net/forum?id=${encodeURIComponent(p.openreview.forum)}`));
-      if (validS2(p.s2) && p.s2.url) m.append(sep(), makeLink(p.s2.citations === null ? 'Semantic Scholar' : `Semantic Scholar · ${p.s2.citations.toLocaleString('en-US')} ${p.s2.citations === 1 ? 'citation' : 'citations'}`, p.s2.url));
-      if (s.view !== 'new' && (p.discussion === true || local?.discussion === true)) m.append(sep(), makeLink('Discussion', `https://huggingface.co/papers/${encodeURIComponent(id)}`));
+      appendMetaLinks(m, p, id, local, s);
       main.append(m);
     }
     let save = el('button', 'save', local ? 'Saved' : 'Save');
@@ -729,6 +759,7 @@ footer p{max-width:70ch;margin:6px 0}
       : s.view === '24h' ? 'Ranked by attention gained in 24h on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'week' ? 'Ranked by attention gained over 7 days on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'new' ? 'Latest announcements across all available sources.'
+      : s.view === 'interp' ? 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.'
       : 'Papers saved in this browser.';
     const activeView = doc && ['hot', '24h', 'week'].includes(s.view) ? doc.views[s.view] : null;
     const [stampText, stampDetail] = activeView ? [activeView.as_of ? `HF votes as of ${utc(activeView.as_of)} UTC` : 'Vote comparison unavailable', '']
@@ -736,7 +767,7 @@ footer p{max-width:70ch;margin:6px 0}
     $('#stamp').textContent = stampText;
     $('#stamp').title = stampDetail;
     let heading = $('#results-heading');
-    heading.textContent = s.view === '24h' ? '24h papers' : s.view === 'week' ? 'Top this week' : s.view[0].toUpperCase() + s.view.slice(1);
+    heading.textContent = s.view === '24h' ? '24h papers' : s.view === 'week' ? 'Top this week' : s.view === 'interp' ? 'Interp & Neuro' : s.view[0].toUpperCase() + s.view.slice(1);
     let notice = $('#notice');
     notice.replaceChildren();
     if (storageCorrupt) {
@@ -769,12 +800,28 @@ footer p{max-width:70ch;margin:6px 0}
         if (dates.length && Date.now() - Math.max(...dates.map(d => Date.parse(d + 'T00:00:00Z'))) > 96 * 3600000) notice.append(el('span', '', 'Latest edition is more than 96 hours old. '));
         if (Object.values(fs).some(f => f.status === 'quiet')) notice.append(el('span', '', 'Latest nonempty announcement. '));
       }
+    } else if (s.view === 'interp') {
+      const seen = new Set();
+      for (const rv of ['hot', '24h', 'week']) {
+        for (const row of (doc?.views?.[rv]?.rows || [])) {
+          const cid = canonical(row.id);
+          if (!seen.has(cid)) { seen.add(cid); all.push({ id: cid, row, kind: 'rank', rankView: rv }); }
+        }
+      }
+      for (const row of (doc?.views?.new?.rows || [])) {
+        const cid = canonical(row.id);
+        if (!seen.has(cid)) { seen.add(cid); all.push({ id: cid, row, kind: 'new' }); }
+      }
     } else {
       all = saved.map(x => ({ id: x.id, row: null, kind: 'saved' }));
     }
 
     const filtered = all.filter(x => {
       const p = currentPaper(x.id) || saved.find(q => canonical(q.id) === canonical(x.id));
+      if (s.view === 'interp') {
+        const f = matchFocus(p);
+        if (!f.interp && !f.neuro) return false;
+      }
       return inSubject(p, s.subject) && matchesQuery(p, canonical(x.id), s.q);
     });
 
@@ -782,7 +829,7 @@ footer p{max-width:70ch;margin:6px 0}
     if ((doc || s.view === 'saved') && s.page > pages) { navigate({ ...s, page: pages }, true); return; }
     const start = (s.page - 1) * 30, pageRows = filtered.slice(start, start + 30), list = $('#results');
     list.replaceChildren();
-    pageRows.forEach((x, i) => { let row = paperRow(x.id, x.row, x.kind, start + i + 1, s); if (row) list.append(row); });
+    pageRows.forEach((x, i) => { let row = paperRow(x.id, x.row, x.kind, start + i + 1, s, x.rankView); if (row) list.append(row); });
 
     const exportItems = s.view === 'saved'
       ? (filtered.length ? filtered.map(x => ({ ...saved.find(p => canonical(p.id) === canonical(x.id)), ...(currentPaper(x.id) || {}), id: canonical(x.id) })) : saved)
@@ -835,6 +882,13 @@ footer p{max-width:70ch;margin:6px 0}
       notice.append(el('span', '', s.q ? 'No announcements match this search. ' : 'No announcements for this filter. '));
       if (s.q) { notice.append(clearSearchLink(s)); if (s.subject) notice.append(sep()); }
       if (s.subject) notice.append(makeLink('Clear filter', hashFor({ ...s, subject: '', page: 1 })));
+    }
+    if (!filtered.length && s.view === 'interp' && doc) {
+      notice.append(el('span', '', s.q ? 'No ML interpretability or neurobiology papers match this search. ' : s.subject ? 'No ML interpretability or neurobiology papers for this filter. ' : 'No ML interpretability or neurobiology papers found across Hot, 24h, Week, or New. '));
+      if (s.q) notice.append(clearSearchLink(s), sep());
+      if (s.subject) notice.append(makeLink('Clear filter', hashFor({ ...s, subject: '', page: 1 })), sep());
+      notice.append(makeLink('New', hashFor({ view: 'new', subject: '', page: 1 })), sep());
+      notice.append(makeLink(doc.hot_hours === 24 ? '24h' : 'Hot', hashFor({ view: doc.hot_hours === 24 ? '24h' : 'hot', subject: '', page: 1 })));
     }
     if (focus) heading.focus();
     updateStatus();

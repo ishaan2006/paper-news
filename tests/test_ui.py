@@ -487,7 +487,7 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
             self.skipTest("node is not installed")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { CS_TOPICS, SUBJECTS, FIELDS, inSubject, parseHash, "
+            "globalThis.__ui = { CS_TOPICS, FOCUS_TOPICS, SUBJECTS, FIELDS, inSubject, matchFocus, parseHash, "
             "renderSubjects, active, setDoc: d => { doc = d; } };"
         )
         idx = script.rfind("})();")
@@ -578,6 +578,10 @@ assert.deepStrictEqual(ui.CS_TOPICS, [
   ['Agents', 'cs.MA'],
   ['Graphics', 'cs.GR'],
 ]);
+assert.deepStrictEqual(ui.FOCUS_TOPICS, [
+  ['ML Interp', 'interp'],
+  ['Neurobio', 'neuro'],
+]);
 assert.deepStrictEqual(ui.SUBJECTS, [
   ['Math', 'math'],
   ['Stats', 'stat'],
@@ -610,20 +614,22 @@ assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.LG', page: 1 
 globalThis.location.hash = '#hot+cs.CR';
 assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.CR', page: 1 });
 
-// renderSubjects produces 3 .filter-row rows with proper labels, links, select, and active states
+// renderSubjects produces 4 .filter-row rows with proper labels, links, select, and active states
 const subjectsNav = elements.get('#subjects');
 for (const [hash, expectedActiveLabel] of [
   ['#hot', 'All'],
   ['#hot+cs', 'CS'],
   ['#hot+cs.LG', 'ML'],
   ['#hot+cs.CR', 'Cyber'],
+  ['#hot+focus%3Ainterp', 'ML Interp'],
+  ['#hot+focus%3Aneuro', 'Neurobio'],
 ]) {
   globalThis.location.hash = hash;
   ui.renderSubjects(ui.active());
-  assert.strictEqual(subjectsNav.children.length, 3);
+  assert.strictEqual(subjectsNav.children.length, 4);
   assert.ok(subjectsNav.children.every(r => r.className === 'filter-row'));
 
-  const [fieldsRow, csRow, moreRow] = subjectsNav.children;
+  const [fieldsRow, csRow, focusRow, moreRow] = subjectsNav.children;
   assert.strictEqual(fieldsRow.children[0].textContent, 'Fields:');
   assert.deepStrictEqual(
     fieldsRow.children.slice(1).map(a => a.textContent),
@@ -648,6 +654,15 @@ for (const [hash, expectedActiveLabel] of [
     ]
   );
 
+  assert.strictEqual(focusRow.children[0].textContent, 'Focus:');
+  assert.deepStrictEqual(
+    focusRow.children.slice(1).map(a => [a.textContent, a.href]),
+    [
+      ['ML Interp', '#hot+focus%3Ainterp'],
+      ['Neurobio', '#hot+focus%3Aneuro'],
+    ]
+  );
+
   assert.strictEqual(moreRow.children[0].textContent, 'More:');
   assert.deepStrictEqual(
     moreRow.children.slice(1, 6).map(a => a.textContent),
@@ -657,7 +672,7 @@ for (const [hash, expectedActiveLabel] of [
   assert.strictEqual(selectLabel.tagName, 'label');
   assert.ok(selectLabel.children.some(c => c.tagName === 'select' && c.getAttribute('aria-label') === 'More subjects'));
 
-  const allLinks = [...fieldsRow.children, ...csRow.children, ...moreRow.children].filter(c => c.tagName === 'a');
+  const allLinks = [...fieldsRow.children, ...csRow.children, ...focusRow.children, ...moreRow.children].filter(c => c.tagName === 'a');
   const activeLinks = allLinks.filter(a => a.classList.contains('active'));
   assert.strictEqual(activeLinks.length, 1);
   assert.strictEqual(activeLinks[0].textContent, expectedActiveLabel);
@@ -1255,6 +1270,251 @@ searchInput.value = 'test';
 ui.handleKeydown({ key: 'Escape', target: searchInput });
 assert.strictEqual(searchInput.value, '');
 assert.strictEqual(searchInput.blurred, true);
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            fixture_file = tmp_path / "fixture.json"
+            script_file = tmp_path / "ui.js"
+            runner_file = tmp_path / "run.js"
+            fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
+            script_file.write_text(instrumented, encoding="utf-8")
+            runner_file.write_text(runner, encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(runner_file), str(fixture_file), str(script_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_interp_and_neuro_view_and_focus_filters(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        script = _extract_script(html)
+        hook = (
+            "globalThis.__ui = { VIEWS, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
+            "activeViews, render, active, setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
+        )
+        idx = script.rfind("})();")
+        self.assertGreater(idx, 0)
+        instrumented = script[:idx] + hook + "\n})();"
+        fixture = _schema8_public_fixture()
+        runner = r"""
+const assert = require('assert');
+const fs = require('fs');
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const store = new Map();
+
+const makeEl = tag => {
+  const attrs = {};
+  const classes = new Set();
+  const node = {
+    tagName: tag,
+    id: '',
+    get className() { return [...classes].join(' '); },
+    set className(v) {
+      classes.clear();
+      String(v || '').split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+    },
+    textContent: '',
+    href: '',
+    value: '',
+    type: '',
+    selected: false,
+    children: [],
+    parentNode: null,
+    classList: {
+      add(...cs) { cs.forEach(c => classes.add(c)); },
+      contains(c) { return classes.has(c); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c); else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener() {},
+    append(...items) {
+      for (const item of items) {
+        const child = typeof item === 'string' ? { textContent: item } : item;
+        if (child && typeof child === 'object') child.parentNode = node;
+        node.children.push(child);
+      }
+    },
+    replaceChildren(...items) {
+      node.children = [];
+      node.append(...items);
+    },
+    focus() {},
+  };
+  return node;
+};
+
+const elements = new Map([
+  ['#views', makeEl('nav')],
+  ['#subjects', makeEl('nav')],
+  ['#results', makeEl('ol')],
+  ['#controls', makeEl('div')],
+  ['#notice', makeEl('div')],
+  ['#intro', makeEl('p')],
+  ['#stamp', makeEl('span')],
+  ['#results-heading', makeEl('h1')],
+  ['#brand', makeEl('a')],
+  ['#search', makeEl('input')],
+  ['#search-clear', makeEl('button')],
+  ['#saved-actions', makeEl('div')],
+]);
+
+globalThis.window = { scrollY: 0, innerHeight: 800, addEventListener() {} };
+globalThis.document = {
+  title: '',
+  visibilityState: 'hidden',
+  activeElement: null,
+  querySelector: sel => elements.get(sel) || makeEl('div'),
+  createElement: tag => makeEl(tag),
+  createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  addEventListener() {},
+};
+globalThis.location = { hash: '#interp' };
+globalThis.history = { replaceState(_a, _b, url) { globalThis.location.hash = url; } };
+globalThis.localStorage = {
+  getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+};
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+globalThis.setInterval = () => 0;
+
+eval(fs.readFileSync(process.argv[3], 'utf8'));
+const ui = globalThis.__ui;
+
+const findAll = (n, pred, out = []) => {
+  if (!n) return out;
+  if (pred(n)) out.push(n);
+  for (const c of (n.children || [])) findAll(c, pred, out);
+  return out;
+};
+const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
+
+// 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
+assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'new', 'interp', 'saved']);
+globalThis.location.hash = '#interp+focus%3Aneuro+q:sae+p2';
+assert.deepStrictEqual(ui.parseHash(), { view: 'interp', subject: 'focus:neuro', page: 2, q: 'sae' });
+assert.strictEqual(ui.hashFor({ view: 'interp', subject: 'focus:interp', page: 1 }), '#interp+focus%3Ainterp');
+
+// 2. matchFocus & inSubject checks (including false-positive resistance on biological circuits)
+assert.deepStrictEqual(ui.matchFocus({ title: 'Sparse Autoencoders for Mechanistic Interpretability', subjects: ['cs.LG'], fields: ['computing'] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Activation Patching and Logit Lens on Induction Heads', subjects: ['cs.CL'], fields: ['computing'] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Steering Vectors and Transcoders in Dictionary Learning', subjects: ['cs.AI'], fields: ['computing'] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Monosemantic Features via Concept Bottleneck Saliency Maps', subjects: ['cs.CV'], fields: ['computing'] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Feature Attribution and XAI Explainability', subjects: ['stat.ML'], fields: [] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Probing Large Language Models', subjects: ['cs.CL'], fields: ['computing'] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Automated Circuit Discovery in Transformers', subjects: ['stat.ML'], fields: [] }), { interp: true, neuro: false });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Representation Analysis of Vision Transformers', subjects: [], fields: ['computing'] }), { interp: true, neuro: false });
+
+// Non-computing/ML papers with probing/representation analysis should not trigger interp
+assert.deepStrictEqual(ui.matchFocus({ title: 'Probing Stellar Atmospheres', subjects: ['astro-ph.SR'], fields: ['physics'] }), { interp: false, neuro: false });
+// Biological motor circuits must not trigger interp (even with computing/robotics subject)
+assert.deepStrictEqual(ui.matchFocus({ title: 'Biological motor circuits in zebrafish', subjects: ['q-bio.NC'], fields: ['biology'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Robotic locomotion modeled on biological motor circuits', subjects: ['cs.RO'], fields: ['computing'] }), { interp: false, neuro: false });
+// Generic neural networks must not trigger neuro or interp
+assert.deepStrictEqual(ui.matchFocus({ title: 'Neural Networks for Image Classification', subjects: ['cs.CV'], fields: ['computing'] }), { interp: false, neuro: false });
+
+// Neuro subjects & keywords
+assert.deepStrictEqual(ui.matchFocus({ title: 'Dynamics of Spike Trains', subjects: ['q-bio.NC'], fields: ['biology'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Preprint Study', subjects: ['biorxiv:neuroscience'], fields: ['biology'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Clinical Study', subjects: ['medrxiv:neurology'], fields: ['medicine'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Synaptic Plasticity in Hippocampal Cortex and Amygdala', subjects: [], fields: ['biology'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Optogenetics and fMRI of Dopaminergic Striatal Circuits', subjects: [], fields: ['biology'] }), { interp: false, neuro: true });
+assert.deepStrictEqual(ui.matchFocus({ title: 'Interpretable Sparse Autoencoders for Cortical Neuron Connectomics', subjects: ['cs.LG', 'q-bio.NC'], fields: ['computing', 'biology'] }), { interp: true, neuro: true });
+
+assert.strictEqual(ui.inSubject({ title: 'Steering Vectors in LLMs', subjects: ['cs.LG'], fields: ['computing'] }, 'focus:interp'), true);
+assert.strictEqual(ui.inSubject({ title: 'Biological motor circuits', subjects: ['q-bio.NC'], fields: ['biology'] }, 'focus:interp'), false);
+assert.strictEqual(ui.inSubject({ title: 'Biological motor circuits', subjects: ['q-bio.NC'], fields: ['biology'] }, 'focus:neuro'), true);
+
+// 3. #interp view aggregation, priority dedup (hot -> 24h -> week -> new), pills, and empty state
+const doc = JSON.parse(JSON.stringify(fixture));
+const baseArxiv = doc.papers['2612.00001'];
+doc.papers['2612.10001'] = { ...baseArxiv, title: 'Hot Interp Paper with Sparse Autoencoders', subjects: ['cs.LG'], fields: ['computing'], page: 'https://arxiv.org/abs/2612.10001', pdf: 'https://arxiv.org/pdf/2612.10001.pdf' };
+doc.papers['2612.10002'] = { ...baseArxiv, title: '24h Neuro Paper on Hippocampal Cortex', subjects: ['q-bio.NC'], fields: ['biology'], page: 'https://arxiv.org/abs/2612.10002', pdf: 'https://arxiv.org/pdf/2612.10002.pdf' };
+doc.papers['2612.10003'] = { ...baseArxiv, title: 'Week Both Interp and Neuro: Explainable AI for EEG', subjects: ['cs.LG', 'q-bio.NC'], fields: ['computing', 'biology'], page: 'https://arxiv.org/abs/2612.10003', pdf: 'https://arxiv.org/pdf/2612.10003.pdf' };
+doc.papers['2612.10004'] = { ...baseArxiv, title: 'New Only Neuro Paper on Dopaminergic Synapses', subjects: ['q-bio.NC'], fields: ['biology'], submitted_at: '2026-12-11T09:00:00Z', page: 'https://arxiv.org/abs/2612.10004', pdf: 'https://arxiv.org/pdf/2612.10004.pdf' };
+doc.papers['2612.10005'] = { ...baseArxiv, title: 'Unrelated Sorting Algorithms Paper', subjects: ['cs.DS'], fields: ['computing'], page: 'https://arxiv.org/abs/2612.10005', pdf: 'https://arxiv.org/pdf/2612.10005.pdf' };
+doc.aliases['2612.10099'] = '2612.10001';
+
+const mkRankRow = (id, delta) => ({ id, score: delta, gains: { hf: delta }, hf: { from: '2026-12-11T10:17:00Z', before: 5, total: 5 + delta } });
+doc.views.hot.rows = [mkRankRow('2612.10001', 12), mkRankRow('2612.10005', 3)];
+doc.views['24h'].rows = [mkRankRow('2612.10099', 99), mkRankRow('2612.10002', 20)];
+doc.views.week = {
+  status: 'ok',
+  as_of: '2026-12-11T16:17:00Z',
+  baseline: '2026-12-04T16:17:00Z',
+  missing: 0,
+  rows: [mkRankRow('2612.10002', 55), mkRankRow('2612.10003', 30)],
+};
+doc.views.new.rows = [
+  { id: '2612.10001', date: '2026-12-11', kind: 'new' },
+  { id: '2612.10004', date: '2026-12-11', kind: 'new' },
+  { id: '2612.10005', date: '2026-12-11', kind: 'new' },
+];
+
+ui.setDoc(doc);
+ui.setSaved([]);
+globalThis.location.hash = '#interp';
+ui.render();
+
+assert.strictEqual(elements.get('#results-heading').textContent, 'Interp & Neuro');
+assert.strictEqual(elements.get('#intro').textContent, 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.');
+const viewsNav = elements.get('#views');
+assert.ok(viewsNav.children.some(a => a.textContent === 'Interp & Neuro' && a.classList.contains('active')));
+
+// Check hot_hours === 24 keeps Interp & Neuro tab
+const doc24 = JSON.parse(JSON.stringify(doc));
+doc24.hot_hours = 24;
+ui.setDoc(doc24);
+ui.activeViews({ view: 'interp', subject: '', page: 1 });
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'New', 'Interp & Neuro', 'Saved (0)']);
+ui.setDoc(doc);
+
+// Check deduplication & priority order (2612.10001 from hot, 2612.10002 from 24h, 2612.10003 from week, 2612.10004 from new)
+globalThis.location.hash = '#interp';
+ui.render();
+const items = elements.get('#results').children;
+assert.strictEqual(items.length, 4);
+assert.strictEqual(textOf(items[0]).includes('Hot Interp Paper'), true);
+assert.strictEqual(textOf(items[0]).includes('+12 HF votes'), true, 'Should preserve hot row over 24h alias');
+assert.strictEqual(textOf(items[1]).includes('24h Neuro Paper'), true);
+assert.strictEqual(textOf(items[1]).includes('+20 HF votes'), true, 'Should preserve 24h row over week row');
+assert.strictEqual(textOf(items[2]).includes('Week Both Interp and Neuro'), true);
+assert.strictEqual(textOf(items[2]).includes('+30 HF votes'), true);
+assert.strictEqual(textOf(items[3]).includes('New Only Neuro Paper'), true);
+assert.strictEqual(textOf(items[3]).includes('Announced 11 Dec 2026'), true);
+assert.strictEqual(textOf(items[3]).includes('HF vote'), false);
+
+// Check focus-tag pills
+assert.deepStrictEqual(findAll(items[0], n => n.classList?.contains('focus-tag')).map(n => n.textContent), ['ML Interp']);
+assert.deepStrictEqual(findAll(items[1], n => n.classList?.contains('focus-tag')).map(n => n.textContent), ['Neurobio']);
+assert.deepStrictEqual(findAll(items[2], n => n.classList?.contains('focus-tag')).map(n => n.textContent), ['ML Interp', 'Neurobio']);
+
+// Check focus:interp and focus:neuro sub-filtering inside #interp
+globalThis.location.hash = '#interp+focus%3Ainterp';
+ui.render();
+assert.strictEqual(elements.get('#results').children.length, 2);
+globalThis.location.hash = '#interp+focus%3Aneuro';
+ui.render();
+assert.strictEqual(elements.get('#results').children.length, 3);
+
+// Empty state notice with links to New / Hot
+globalThis.location.hash = '#interp+q:nonexistent_xyz';
+ui.render();
+assert.strictEqual(elements.get('#results').children.length, 0);
+const noticeLinks = findAll(elements.get('#notice'), n => n.tagName === 'a').map(a => a.textContent);
+assert.ok(noticeLinks.includes('New') && noticeLinks.includes('Hot'), `Expected New and Hot links in notice, got ${noticeLinks}`);
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
