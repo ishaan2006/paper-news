@@ -224,7 +224,7 @@ footer p{max-width:70ch;margin:6px 0}
   }
   const isoDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
 
-  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', refreshFailed = false, updateWaiting = null, memoryWarning = false, following = [], followCorrupt = false, followUnsaved = false, peopleIndex = null, peopleIndexDoc = null;
+  let doc = null, saved = [], storageBad = false, storageCorrupt = false, loading = false, lastFetch = 0, lastGenerated = '', lastTag = '', refreshFailed = false, updateWaiting = null, memoryWarning = false, following = [], followCorrupt = false, followUnsaved = false, peopleIndex = null, peopleIndexDoc = null;
   const oaAuthors = new Map();
 
   const validId = s => typeof s === 'string' && (/^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(s) || /^doi:10\.\d{4,9}\/[\x21-\x7e]+$/.test(s) && s === s.toLowerCase());
@@ -394,11 +394,15 @@ footer p{max-width:70ch;margin:6px 0}
     lastFetch = Date.now();
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch('./data.json', { cache: 'no-store', signal: controller.signal });
+      // no-cache revalidates: an unchanged file costs a 304, not a fresh ~1 MB download
+      const res = await fetch('./data.json', { cache: 'no-cache', signal: controller.signal });
       if (!res.ok) throw Error('HTTP ' + res.status);
+      const tag = res.headers?.get?.('etag') || res.headers?.get?.('last-modified') || '';
+      if (doc && tag && tag === lastTag) { if (refreshFailed) { refreshFailed = false; render(); } return; }
       const next = await res.json();
       if (!validDoc(next)) throw Error('Invalid data');
       if (doc && next.generated_at < lastGenerated) throw Error('Older data');
+      lastTag = tag;
       refreshFailed = false;
       if (doc && window.scrollY > window.innerHeight) { updateWaiting = next; render(); }
       else { doc = next; lastGenerated = next.generated_at; updateWaiting = null; hydrateSaved(); render(); }

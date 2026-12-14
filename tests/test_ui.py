@@ -335,7 +335,7 @@ assert.deepStrictEqual(hydrated.map(x => x.id), [
         hook = (
             "globalThis.__ui = { validPaper, parseHash, hashFor, authorTokens, normName, papersBy, "
             "readFollowing, toggleFollow, isFollowing, getFollowing: () => following, "
-            "setDoc: d => { doc = d; }, setFollowing: f => { following = f; } };"
+            "setDoc: d => { doc = d; }, setFollowing: f => { following = f; }, load };"
         )
         idx = script.rfind("})();")
         self.assertGreater(idx, 0)
@@ -446,6 +446,19 @@ store.set(FOLLOW_KEY, JSON.stringify([
 ui.setFollowing([]);
 ui.readFollowing();
 assert.deepStrictEqual(ui.getFollowing().map(f => f.name), ['Y']);
+
+// refresh revalidates instead of re-downloading, and skips re-parsing an unchanged file
+(async () => {
+  await new Promise(r => setTimeout(r, 0)); // let the startup load finish
+  let parses = 0;
+  globalThis.fetch = async (_url, opts) => {
+    assert.strictEqual(opts.cache, 'no-cache');
+    return { ok: true, status: 200, headers: { get: k => k === 'etag' ? '"v1"' : null }, json: async () => { parses++; return JSON.parse(JSON.stringify(fixture)); } };
+  };
+  await ui.load();
+  await ui.load();
+  assert.strictEqual(parses, 1);
+})().catch(e => { console.error(e); process.exit(1); });
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
