@@ -697,6 +697,8 @@ def _retractions(papers, get, old):
 def _people(papers, get, old, now, aliases=None):
     """Attach OpenAlex author IDs once per paper; unresolved papers retry in a rotating window."""
     for key, paper in papers.items():
+        # records reused from the last build arrive with its value; re-derive it under the rules below
+        paper.pop("people", None)
         prior_paper = _prior_paper(old, key, aliases)
         prior = prior_paper.get("people")
         # IDs align with name positions, so any change to the author list invalidates them
