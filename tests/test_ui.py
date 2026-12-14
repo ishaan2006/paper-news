@@ -1530,3 +1530,54 @@ assert.ok(noticeLinks.includes('New') && noticeLinks.includes('Hot'), `Expected 
                 text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_views_nav_wrapping_and_underline_offset(self):
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        style_match = re.search(r"<style>([\s\S]*?)</style>", html)
+        self.assertIsNotNone(style_match)
+        style = style_match.group(1)
+
+        mobile_marker = "@media(max-width:720px){"
+        mobile_idx = style.find(mobile_marker)
+        self.assertGreater(mobile_idx, 0, "Expected @media(max-width:720px) block")
+        base_css = style[:mobile_idx]
+        mobile_css = style[mobile_idx:]
+
+        def rule_body(css: str, selector: str) -> str:
+            m = re.search(re.escape(selector) + r"\{([^}]*)\}", css)
+            self.assertIsNotNone(m, f"Missing CSS rule for {selector}")
+            return m.group(1)
+
+        def padding_bottom_px(decl: str) -> float:
+            m = re.search(r"(?:^|;)padding:([^;]+)", decl)
+            self.assertIsNotNone(m, f"Expected explicit padding in {decl!r}")
+            parts = m.group(1).strip().split()
+            self.assertIn(len(parts), (1, 2, 3, 4), f"Unexpected padding shorthand: {parts}")
+            val = parts[0] if len(parts) in (1, 2) else parts[2]
+            self.assertTrue(val.endswith("px"), f"Expected px padding, got {val}")
+            return float(val[:-2])
+
+        def bottom_px(decl: str) -> float:
+            m = re.search(r"(?:^|;)bottom:([0-9.]+)px", decl)
+            self.assertIsNotNone(m, f"Expected px bottom in {decl!r}")
+            return float(m.group(1))
+
+        views_base = rule_body(base_css, ".views")
+        self.assertIn("flex-wrap:wrap", views_base)
+        self.assertNotIn("align-self:stretch", views_base)
+
+        views_link_base = rule_body(base_css, ".views a")
+        base_pad_bottom = padding_bottom_px(views_link_base)
+        self.assertGreater(base_pad_bottom, 0.0)
+        base_after_bottom = bottom_px(rule_body(base_css, ".views a.active::after"))
+        self.assertLess(base_after_bottom, base_pad_bottom)
+
+        views_mobile = rule_body(mobile_css, ".views")
+        self.assertIn("flex-wrap:wrap", views_mobile)
+
+        views_link_mobile = rule_body(mobile_css, ".views a")
+        self.assertIn("min-height:44px", views_link_mobile)
+        mobile_pad_bottom = padding_bottom_px(views_link_mobile)
+        self.assertGreater(mobile_pad_bottom, 0.0)
+        mobile_after_bottom = bottom_px(rule_body(mobile_css, ".views a.active::after"))
+        self.assertLess(mobile_after_bottom, mobile_pad_bottom)
