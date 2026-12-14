@@ -1478,7 +1478,9 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Interp & Neuro', 'Saved (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'New', 'Interp & Neuro', 'Saved (0)']);
+globalThis.location.hash = '#month';
+assert.strictEqual(ui.parseHash().view, 'week');
 ui.setDoc(doc);
 
 // Check deduplication & priority order (2612.10001 from hot, 2612.10002 from 24h, 2612.10003 from week, 2612.10004 from new)

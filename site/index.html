@@ -217,6 +217,9 @@ footer p{max-width:70ch;margin:6px 0}
       page = Number((bits.find(x => /^p[1-9]\d{0,5}$/.test(x)) || 'p1').slice(1)),
       qBit = bits.find((x, i) => i > 0 && x.startsWith('q:'));
     if (doc?.hot_hours === 24 && view === 'hot') view = '24h';
+    if (doc && ['month', '3month', '6month', 'year'].includes(view) && !doc.views?.[view]) {
+      view = doc.views?.week ? 'week' : '24h';
+    }
     const res = { view, subject, page: Math.min(page, 999999) };
     const q = qBit ? qBit.slice(2, 202).trim() : '';
     if (q) res.q = q;
@@ -488,6 +491,7 @@ footer p{max-width:70ch;margin:6px 0}
     : v[0].toUpperCase() + v.slice(1);
   function activeViews(s) {
     let views = doc?.hot_hours === 24 ? VIEWS.map(v => v === 'hot' ? '24h' : v).filter((v, i, arr) => arr.indexOf(v) === i) : VIEWS;
+      views = views.filter(v => !['month', '3month', '6month', 'year'].includes(v) || !!doc?.views?.[v]);
     const nav = $('#views');
     nav.replaceChildren();
     for (const v of views) {
