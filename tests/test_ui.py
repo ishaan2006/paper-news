@@ -631,7 +631,7 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
 
     def test_cs_and_tech_filter_row_and_subject_matching(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
-        self.assertIn(".subjects select{min-height:44px", html)
+        self.assertIn(".category-trigger{min-height:44px", html)
 
         node = shutil.which("node")
         if not node:
@@ -776,18 +776,28 @@ for (const [hash, expectedActiveLabel] of [
   ['#hot+cs.CR', 'Cyber'],
   ['#hot+focus%3Ainterp', 'ML Interp'],
   ['#hot+focus%3Aneuro', 'Neurobio'],
+  ['#hot+focus%3Aqml', 'Quantum ML'],
+  ['#hot+focus%3Aqsecurity', 'Quantum Cybersecurity'],
 ]) {
   globalThis.location.hash = hash;
   ui.renderSubjects(ui.active());
   const picker = subjectsNav.children[0];
-  assert.strictEqual(picker.tagName, 'select');
-  assert.strictEqual(picker.getAttribute('aria-label'), 'Filter by category');
-  const [all, ...groups] = picker.children;
-  assert.deepStrictEqual(groups.slice(0, 4).map(g => g.label), ['Fields', 'CS & Tech', 'Focus', 'Subjects']);
-  const options = [all, ...groups.flatMap(g => g.children)];
+  assert.strictEqual(picker.tagName, 'details');
+  const [trigger,panel] = picker.children;
+  assert.strictEqual(trigger.textContent,expectedActiveLabel);
+  const groups = panel.children[1].children;
+  assert.deepStrictEqual(groups.slice(1,5).map(g => g.children[0].textContent), ['Specialties', 'Fields', 'CS & Tech', 'Subjects']);
+  const options = groups.flatMap(g => g.children).filter(o=>o.tagName==='button');
   assert.strictEqual(new Set(options.map(o => o.value)).size, options.length);
-  assert.deepStrictEqual(options.filter(o => o.selected).map(o => o.textContent), [expectedActiveLabel]);
+  assert.deepStrictEqual(options.filter(o => o.getAttribute('aria-pressed')==='true').map(o => o.textContent), [expectedActiveLabel]);
 }
+assert.ok(ui.inSubject({title:'Quantum machine learning'},'focus:qml'));
+assert.ok(ui.inSubject({subjects:['quant-ph','cs.LG']},'focus:qml'));
+assert.ok(ui.inSubject({title:'Post-quantum signatures'},'focus:qsecurity'));
+assert.ok(ui.inSubject({title:'QKD protocols'},'focus:qsecurity'));
+assert.ok(!ui.inSubject({title:'Parameterized quantum circuits (PQC)'},'focus:qsecurity'));
+assert.ok(!ui.inSubject({title:'Quantum gravity'},'focus:qml'));
+assert.ok(!ui.inSubject({title:'Quantum gravity'},'focus:qsecurity'));
 """
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)

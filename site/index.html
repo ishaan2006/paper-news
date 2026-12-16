@@ -48,8 +48,23 @@ body{background:var(--outer);color:var(--ink);font-family:-apple-system,BlinkMac
 .views select.active{background:#2a1d14;color:white}
 .toolbar{display:flex;align-items:center;gap:10px;margin-top:16px}
 .subjects{min-width:0}
-.subjects select{width:190px;max-width:100%;font:inherit;font-size:13px;padding:0 10px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:5px;cursor:pointer}
-.toolbar select,.toolbar input{height:38px}
+.category-trigger{width:190px;max-width:100%;font:inherit;font-size:13px;padding:0 10px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:5px;cursor:pointer}
+.toolbar input{height:38px}
+.category-picker{position:relative}
+.category-trigger{height:38px;line-height:36px;list-style:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:30px;position:relative}
+.category-trigger::-webkit-details-marker{display:none}
+.category-trigger:after{content:"";position:absolute;right:13px;top:40%;width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.category-picker[open] .category-trigger{border-color:var(--vote)}
+.category-picker[open] .category-trigger:after{transform:rotate(225deg)}
+.category-panel{position:absolute;z-index:10;top:calc(100% + 6px);left:0;width:min(340px,90vw);padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--page);box-shadow:0 10px 32px #0003}
+.category-panel input{width:100%;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--ink);padding:0 10px;font:inherit;font-size:16px}
+.category-list{max-height:min(45dvh,380px);overflow-y:auto;overscroll-behavior:contain;margin-top:6px}
+.category-list h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line);padding:10px 9px 4px;margin:5px 0}
+.category-list button{font:inherit;font-size:14px;color:var(--ink);background:none;border:0;width:100%;border-radius:5px;cursor:pointer;padding:9px;text-align:left;overflow-wrap:anywhere}
+.category-list button:hover,.category-list button:focus-visible{background:var(--card)}
+.category-list button[aria-pressed=true]{color:var(--vote);background:color-mix(in srgb,var(--vote) 10%,transparent);font-weight:650}
+.category-list button[aria-pressed=true]:before{content:"✓ ";margin-right:5px}
+@media(pointer:coarse){.category-list button{min-height:44px}}
 .paper-tldr{margin:6px 0 7px;max-width:72ch;color:var(--muted);font-size:13.5px;line-height:1.45}
 .tldr-label{font-weight:700;font-size:11px;letter-spacing:.04em;color:var(--ink)}
 .paper-abstract{margin:6px 0 8px;padding:8px 10px;max-width:74ch;background:var(--card);border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:13px;line-height:1.5}
@@ -128,7 +143,7 @@ footer p{max-width:70ch;margin:6px 0}
  .stamp{flex:0 0 100%;max-width:none;min-width:0;margin:0;padding:0 0 2px;font-size:10.5px;white-space:normal;overflow-wrap:anywhere;text-align:left}
  .toolbar{flex-wrap:wrap;gap:8px;margin-top:10px}
  .subjects{width:40%}
- .subjects select{min-height:44px;width:100%;font-size:14px}
+ .category-trigger{min-height:44px;width:100%;font-size:14px}
  .search-bar input{font-size:16px}
  .search-bar input,.search-clear,.saved-actions button{min-height:44px}
  .more-btn{min-height:36px;padding:4px 10px}
@@ -203,6 +218,7 @@ footer p{max-width:70ch;margin:6px 0}
     VIEWS = ['home', 'discover', 'hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following'],
     RANKED_VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
+    QUANTUM_TOPICS = [['Quantum ML','qml'],['Quantum Cybersecurity','qsecurity']],
     FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
     SUBJECTS = [['Math', 'math'], ['Stats', 'stat'], ['Quantum', 'quant-ph'], ['Astro', 'astro-ph'], ['Bio', 'q-bio']],
     FIELDS = [['Computing', 'computing'], ['Math & statistics', 'math-stat'], ['Physics', 'physics'], ['Biology', 'biology'], ['Medicine', 'medicine'], ['Economics', 'economics'], ['Engineering', 'engineering']],
@@ -214,7 +230,7 @@ footer p{max-width:70ch;margin:6px 0}
     SUBJECT_RE = /^(astro-ph|cond-mat|cs|econ|eess|gr-qc|hep-ex|hep-lat|hep-ph|hep-th|math|math-ph|nlin|nucl-ex|nucl-th|physics|q-bio|q-fin|quant-ph|stat)(\.[A-Za-z]+(-[a-z]+)?)?$/,
     FIELD_RE = /^(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
     FIELD_FILTER_RE = /^field:(computing|math-stat|physics|biology|medicine|economics|engineering)$/,
-    FOCUS_FILTER_RE = /^focus:(interp|neuro)$/,
+    FOCUS_FILTER_RE = /^focus:(interp|neuro|qml|qsecurity)$/,
     NON_ARXIV_SUBJECT_RE = /^(biorxiv|medrxiv|crossref|europepmc|osf|pubmed):[^\s\x00-\x1f\x7f](?:[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f])?$/,
     NON_ARXIV_FEEDS = ['biorxiv', 'medrxiv', 'europepmc', 'osf', 'pubmed', 'ssrn'],
     FEED_NAMES = { biorxiv: 'bioRxiv', medrxiv: 'medRxiv', europepmc: 'Europe PMC', osf: 'OSF', pubmed: 'PubMed', ssrn: 'SSRN' },
@@ -243,7 +259,18 @@ footer p{max-width:70ch;margin:6px 0}
     return { interp, neuro };
   }
   const validNonArxivSubject = s => typeof s === 'string' && NON_ARXIV_SUBJECT_RE.test(s) && !/\s{2,}|[^\S ]/.test(s);
-  const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
+  function quantumMatch(paper,code) {
+    const subs = paper?.subjects || [];
+    const text = [paper?.title,paper?.abstract,paper?.s2?.tldr].join(' ').replace(/[‐‑–—-]/g,' ');
+    const quantum = subs.includes('quant-ph') || /\b(?:quantum|qubits?)\b/i.test(text);
+    if (code==='focus:qml') {
+      return /\bQML\b/.test(text) || quantum && (subs.includes('cs.LG') || subs.includes('stat.ML') ||
+        /\b(?:machine learning|deep learning|reinforcement learning|neural networks?|quantum (?:kernels?|classifiers?|learning|ML)|support vector machines?)\b/i.test(text));
+    }
+    return (/\bPQC\b/.test(text) && /crypt|signatur|security|lattice/i.test(text)) || /\b(?:QKD|ML KEM|ML DSA|CRYSTALS Kyber|CRYSTALS Dilithium)\b/.test(text) ||
+      quantum && (subs.includes('cs.CR') || /\b(?:cryptograph\w*|cryptoanalysis|cryptanalysis|cyber ?security|key (?:distribution|exchange|encapsulation)|digital signatures?|encryption|quantum (?:safe|resistant|secure|security)|post quantum|secure communication\w*)\b/i.test(text));
+  }
+  const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : QUANTUM_TOPICS.some(([,key])=>code==='focus:'+key) ? quantumMatch(paper,code) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const authorTokens = a => typeof a === 'string' && a ? a.split(',').map(t => t.trim()) : [];
   const normName = s => prose(String(s || '')).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
@@ -685,33 +712,83 @@ footer p{max-width:70ch;margin:6px 0}
   }
 
   function renderSubjects(s) {
-    const select = el('select');
-    select.setAttribute('aria-label', 'Filter by category');
-    const used = new Set();
-    function add(parent, label, code) {
-      const option = el('option', '', label);
-      option.value = code;
-      option.selected = code === s.subject;
-      parent.append(option);
-      used.add(code);
-    }
+    const picker = el('details','category-picker');
+    const trigger = el('summary','category-trigger','All categories');
+    const panel = el('div','category-panel');
+    const search = el('input');
+    search.type = 'search';
+    search.placeholder = 'Find a category…';
+    search.setAttribute('aria-label','Find a category');
+    const list = el('div','category-list');
+    const empty = el('p','','No matching categories');
+    empty.setAttribute('role','status');
+    empty.hidden = true;
+    const used = new Set(), entries = [];
     function group(name, items, prefix = '') {
       if (!items.length) return;
-      const section = el('optgroup');
-      section.label = name;
-      for (const [label, code] of items) add(section, label, prefix + code);
-      select.append(section);
+      const section = el('section');
+      if (name) section.append(el('h3','',name));
+      for (const [label,key] of items) {
+        const code = prefix + key;
+        const button = el('button','',label);
+        button.type = 'button';
+        button.value = code;
+        button.setAttribute('aria-pressed',String(code === s.subject));
+        if (code === s.subject) trigger.textContent = label;
+        button.addEventListener('click',()=>{
+          const next = {...s,subject:code,page:1};
+          if (location.hash !== hashFor(next)) history.pushState(null,'',hashFor(next));
+          render();
+          $('#subjects summary')?.focus();
+        });
+        section.append(button);
+        used.add(code);
+        entries.push({button,section,text:(label+' '+code+' '+name).toLowerCase()});
+      }
+      list.append(section);
     }
-    add(select, 'All categories', '');
-    group('Fields', FIELDS, 'field:');
-    group('CS & Tech', CS_TOPICS);
-    group('Focus', FOCUS_TOPICS, 'focus:');
-    group('Subjects', SUBJECTS);
+    group('',[['All categories','']]);
+    group('Specialties',[...QUANTUM_TOPICS,...FOCUS_TOPICS],'focus:');
+    group('Fields',FIELDS,'field:');
+    group('CS & Tech',CS_TOPICS);
+    group('Subjects',SUBJECTS);
     let all = new Set([...(doc ? Object.values(doc.papers).flatMap(p => p.subjects) : []), ...saved.flatMap(p => p.subjects), ...(s.subject && (SUBJECT_RE.test(s.subject) || validNonArxivSubject(s.subject)) ? [s.subject] : [])]);
     for (const code of [...all]) if (SUBJECT_RE.test(code)) all.add(code.split('.')[0]);
     group('More subjects', [...all].sort().filter(code => !used.has(code)).map(code => [code, code]));
-    select.addEventListener('change', () => navigate({ ...s, subject: select.value, page: 1 }));
-    $('#subjects').replaceChildren(select);
+    trigger.setAttribute('aria-label','Filter by category, '+trigger.textContent);
+    trigger.title = trigger.textContent;
+    function filter() {
+      const terms = search.value.toLowerCase().trim().split(/\s+/);
+      for (const section of list.children) section.hidden = true;
+      let count = 0;
+      for (const {button,section,text} of entries) {
+        button.hidden = !terms.every(term=>text.includes(term));
+        if (!button.hidden) { section.hidden = false; count++; }
+      }
+      empty.hidden = count !== 0;
+      list.scrollTop = 0;
+    }
+    search.addEventListener('input',filter);
+    picker.addEventListener('toggle',()=>{
+      if (picker.open) search.focus({preventScroll:true});
+      else { search.value = ''; filter(); }
+    });
+    picker.addEventListener('keydown',e=>{
+      if (!picker.open) return;
+      e.stopPropagation();
+      if (e.key==='Escape') { e.preventDefault(); picker.open=false; trigger.focus(); return; }
+      if (e.target===trigger) return;
+      const visible = entries.filter(x=>!x.button.hidden).map(x=>x.button);
+      if (e.key==='Enter' && e.target===search) { e.preventDefault(); visible[0]?.click(); }
+      if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+        e.preventDefault();
+        const next = visible.indexOf(e.target)+(e.key==='ArrowDown'?1:-1);
+        (visible[next] || search).focus();
+      }
+    });
+    panel.append(search,list,empty);
+    picker.append(trigger,panel);
+    $('#subjects').replaceChildren(picker);
   }
 
   function sep() { let d = el('span', 'dot', ' · '); d.setAttribute('aria-hidden', 'true'); return d; }
@@ -1708,6 +1785,10 @@ footer p{max-width:70ch;margin:6px 0}
   $('#search')?.addEventListener('input', e => navigate({ ...active(), q: e.target.value, page: 1 }, true));
   $('#search-clear')?.addEventListener('click', () => { if ($('#search')) $('#search').value = ''; navigate({ ...active(), q: '', page: 1 }, true); $('#search')?.focus?.(); });
   $('#shortcut-close')?.addEventListener('click', () => $('#shortcut-help')?.classList.toggle('hidden', true));
+  for (const event of ['pointerdown','focusin']) document.addEventListener(event,e=>{
+    const picker=$('#subjects details[open]');
+    if (picker && !picker.contains(e.target)) picker.open=false;
+  });
   document.addEventListener('keydown', handleKeydown);
 
   $('#brand').addEventListener('click', e => { e.preventDefault(); navigate({ view: 'home', subject: '', page: 1 }); });
