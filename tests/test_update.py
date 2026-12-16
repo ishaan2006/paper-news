@@ -51,6 +51,26 @@ def _status_view(view, status="carried"):
 class UpdateIntegrationTests(unittest.TestCase):
     maxDiff = None
 
+    def test_ssrn_registration_in_new(self):
+        prior = copy.deepcopy(EXPECTED)
+        del prior["views"]["new"]["feeds"]["ssrn"]
+        row = {"DOI": "10.2139/SSRN.12345", "title": ["Working paper"],
+               "type": "posted-content", "subtype": "preprint",
+               "published": {"date-parts": [[2026]]},
+               "created": {"date-time": "2026-12-10T14:00:00Z"}}
+
+        def get(url):
+            if url.startswith("https://api.crossref.org/works?"):
+                return 200, {}, json.dumps({"message": {"items": [row, row]}}).encode()
+            return fake_get(url)
+
+        doc = _build(previous=prior, get=get)
+        key = "doi:10.2139/ssrn.12345"
+        self.assertEqual(doc["papers"][key]["source"], "ssrn")
+        self.assertIsNone(doc["papers"][key]["submitted_at"])
+        self.assertEqual([r["date"] for r in doc["views"]["new"]["rows"] if r["id"] == key],
+                         ["2026-12-10"])
+
     def test_supplied_cycle_and_commit_failure_carry_both_views(self):
         first = _build()
         self.assertEqual(first, EXPECTED)
@@ -124,7 +144,7 @@ class UpdateIntegrationTests(unittest.TestCase):
                     return fake_get(url)
                 if url == META:
                     return fake_get(url)
-                if url.startswith(("https://lobste.rs/", "https://api.osf.io/", "https://eutils.ncbi.nlm.nih.gov/",
+                if url.startswith(("https://api.crossref.org/works?", "https://lobste.rs/", "https://api.osf.io/", "https://eutils.ncbi.nlm.nih.gov/",
                                    "https://www.ebi.ac.uk/", "https://api.openalex.org/")):
                     return fake_get(url)
                 raise AssertionError(f"Unexpected GET {url}")
@@ -454,7 +474,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         pub_doc["weights"] = {"hf": 1.0, "hn": 0.8, "bsky": 0.5}
         for paper in pub_doc["papers"].values():
             del paper["lobsters"], paper["retracted"]
-        for feed in ("osf", "pubmed", "europepmc"):
+        for feed in ("osf", "pubmed", "europepmc", "ssrn"):
             pub_doc["views"]["new"]["feeds"].pop(feed)
         state_doc["schema"] = 7
         state_doc["history"].pop("lobsters")
@@ -468,7 +488,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(upgraded["history"]["lobsters"], [])
         self.assertTrue(all(p["retracted"] is False and p["lobsters"] is None
                             for p in upgraded["papers"].values()))
-        for feed in ("osf", "pubmed", "europepmc"):
+        for feed in ("osf", "pubmed", "europepmc", "ssrn"):
             self.assertEqual(upgraded["views"]["new"]["feeds"][feed]["status"], "unavailable")
 
     def test_openreview_is_checked_once_per_day_and_capped(self):
@@ -821,9 +841,9 @@ class UpdateIntegrationTests(unittest.TestCase):
                 "hot": {"status": "unavailable", "as_of": None, "baseline": None, "missing": 0, "rows": [], "scales": {}},
                 "24h": {"status": "unavailable", "as_of": None, "baseline": None, "missing": 0, "rows": [], "scales": {}},
                 "new": {"feeds": {s: {"status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}}
-                                    if s in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+                                    if s in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc", "ssrn")
                                     else {"status": "unavailable", "date": None, "checked_at": None, "items": {}}
-                                  for s in update.arxiv.ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")},
+                                  for s in update.arxiv.ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc", "ssrn")},
                         "rows": []},
             },
         }

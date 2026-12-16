@@ -576,6 +576,13 @@
           "items": {},
           "dates": {},
           "checked_at": "2026-12-11T16:17:00Z"
+        },
+        "ssrn": {
+          "status": "quiet",
+          "date": null,
+          "items": {},
+          "dates": {},
+          "checked_at": "2026-12-11T16:17:00Z"
         }
       },
       "rows": [

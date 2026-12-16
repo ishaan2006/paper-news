@@ -44,7 +44,7 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(
             channel.findtext("description"),
             "Research papers gaining attention right now and latest preprint announcements "
-            "across arXiv, bioRxiv, medRxiv, OSF, PubMed, and Europe PMC.",
+            "across arXiv, bioRxiv, medRxiv, OSF, PubMed, SSRN, and Europe PMC.",
         )
         self.assertEqual(channel.findtext("language"), "en")
         self.assertEqual(

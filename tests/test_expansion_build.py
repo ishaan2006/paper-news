@@ -34,7 +34,7 @@ class ExpansionBuildTests(unittest.TestCase):
         self.assertEqual(old["aliases"], {"doi:old": "doi:new"})
         self.assertIsNone(upgraded["papers"]["2612.00001"]["lobsters"])
         self.assertFalse(upgraded["papers"]["2612.00001"]["retracted"])
-        self.assertEqual(set(upgraded["views"]["new"]["feeds"]), {"osf", "pubmed", "europepmc"})
+        self.assertEqual(set(upgraded["views"]["new"]["feeds"]), {"osf", "pubmed", "europepmc", "ssrn"})
 
     def test_schema_eight_upgrade_is_idempotent(self):
         doc = {"schema": 8, "aliases": {"doi:old": "doi:new"}, "papers": {}}

@@ -34,6 +34,7 @@ SOURCE_NAMES = {
     "crossref": "Journal",
     "europepmc": "Europe PMC",
     "osf": "OSF",
+    "ssrn": "SSRN",
     "pubmed": "PubMed",
 }
 
@@ -46,7 +47,7 @@ _GAIN_UNITS = (
 
 _CHANNEL_DESCRIPTION = (
     "Research papers gaining attention right now and latest preprint announcements "
-    "across arXiv, bioRxiv, medRxiv, OSF, PubMed, and Europe PMC."
+    "across arXiv, bioRxiv, medRxiv, OSF, PubMed, SSRN, and Europe PMC."
 )
 
 

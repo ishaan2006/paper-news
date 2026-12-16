@@ -588,13 +588,50 @@ def fetch_s2(post_json, ids, *, evidence=None):
 
 def fetch_crossref(get, key, now):
     """Fetch verified Crossref journal/proceedings metadata and explicit preprint relations."""
-    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
+    from scripts.paper_ids import doi_key
     if not isinstance(key, str) or not key.startswith("doi:") or doi_key(key[4:]) != key:
         raise ValueError("Crossref requires a canonical DOI key")
     doi = key[4:]
     url = "https://api.crossref.org/works/" + urllib.parse.quote(doi, safe="")
     data = _fetch_json(get, url, LIMITS["daily"])
     message = data.get("message") if isinstance(data, dict) else None
+    return _crossref_paper(message, key, now)
+
+
+def fetch_ssrn_preprints(get, now):
+    """Sample recent SSRN registrations. Crossref often gives only a posting year."""
+    from scripts.paper_ids import doi_key
+    today = now.astimezone(timezone.utc).date()
+    start = today - timedelta(days=6)
+    url = ("https://api.crossref.org/works?filter=prefix:10.2139,type:posted-content,"
+           f"from-created-date:{start},until-created-date:{today}&sort=created&order=desc&rows=100")
+    data = _fetch_json(get, url, LIMITS["daily"])
+    message = data.get("message") if isinstance(data, dict) else None
+    if not isinstance(message, dict) or not isinstance(message.get("items"), list):
+        raise ValueError("invalid Crossref SSRN results")
+    dates, papers = {}, {}
+    for row in message["items"]:
+        if not isinstance(row, dict):
+            continue
+        key = doi_key(row.get("DOI"))
+        if not key or not re.fullmatch(r"doi:10\.2139/ssrn\.[0-9]+", key):
+            continue
+        paper, _ = _crossref_paper(row, key, now)
+        if not paper or paper["source"] != "ssrn":
+            continue
+        try:
+            day = date.fromisoformat(row["created"]["date-time"][:10])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start <= day <= today:
+            dates[key] = day.isoformat()
+            papers[key] = paper
+    return max(dates.values(), default=None), dict.fromkeys(dates, "new"), dates, papers
+
+
+def _crossref_paper(message, key, now):
+    from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
+    doi = key[4:]
     if not isinstance(message, dict) or doi_key(message.get("DOI")) != key:
         return None, []
     kind = message.get("type")
@@ -645,6 +682,10 @@ def fetch_crossref(get, key, now):
                 "version": None, "submitted_at": submitted, "checked_at": stamp, "code": None,
                 "source": "crossref", "page": page, "pdf": pdf,
                 "fields": paper_fields(subjects), "venue": venue}
+    if is_preprint and re.fullmatch(r"10\.2139/ssrn\.[0-9]+", doi):
+        metadata["source"] = "ssrn"
+        if not isinstance(date_parts, list) or not date_parts or not isinstance(date_parts[0], list) or len(date_parts[0]) < 3:
+            metadata["submitted_at"] = None
     snippet = abstract_snippet(message.get("abstract"))
     if snippet is not None:
         metadata["abstract"] = snippet

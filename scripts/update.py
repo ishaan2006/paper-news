@@ -392,7 +392,7 @@ def _add_v8_defaults(value):
             paper.setdefault("retracted", False)
     feeds = value.get("views", {}).get("new", {}).get("feeds")
     if isinstance(feeds, dict):
-        for source in ("osf", "pubmed", "europepmc"):
+        for source in ("osf", "pubmed", "europepmc", "ssrn"):
             feeds.setdefault(source, {"status": "unavailable", "date": None,
                                       "checked_at": None, "items": {}, "dates": {}})
 
@@ -828,6 +828,10 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         latest, items, dates, meta = sources.fetch_pubmed_preprints(get, now)
         return {"status": "ok" if items else "quiet", "date": latest, "items": items, "dates": dates}, meta
 
+    def _ssrn_feed():
+        latest, items, dates, meta = sources.fetch_ssrn_preprints(get, now)
+        return {"status": "ok" if items else "quiet", "date": latest, "items": items, "dates": dates}, meta
+
     def _epmc_feed():
         day = now.astimezone(UTC).date().isoformat()
         complete, items, dates, meta = europe_pmc_pilot.fetch_epmc_feed(get, day, now)
@@ -836,7 +840,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         return {"status": "ok" if items else "quiet", "date": max(dates.values()) if dates else None,
                 "items": items, "dates": dates}, meta
 
-    for source, fetch in (("osf", _osf_feed), ("pubmed", _pubmed_feed), ("europepmc", _epmc_feed)):
+    for source, fetch in (("osf", _osf_feed), ("pubmed", _pubmed_feed), ("europepmc", _epmc_feed),
+                          ("ssrn", _ssrn_feed)):
         feeds[source], papers, reused = _dated_edition(old, source, fetch, now)
         rxiv_meta.update(papers)
         cache_hits += int(reused)

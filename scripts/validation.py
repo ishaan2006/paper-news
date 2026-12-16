@@ -10,9 +10,9 @@ _ID = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z", re.ASCII)
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", re.ASCII)
 _SAFE_COUNT = 9_007_199_254_740_991
 _FIELDS = {"computing", "math-stat", "physics", "biology", "medicine", "economics", "engineering"}
-_SOURCES = {"arxiv", "biorxiv", "medrxiv", "crossref", "europepmc", "osf", "pubmed"}
+_SOURCES = {"arxiv", "biorxiv", "medrxiv", "crossref", "europepmc", "osf", "pubmed", "ssrn"}
 _DOI = re.compile(r"doi:10\.[0-9]{4,9}/[\x21-\x7e]+\Z", re.ASCII)
-_FEEDS = tuple(ARCHIVES) + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+_FEEDS = tuple(ARCHIVES) + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc", "ssrn")
 _NON_ARXIV_PREFIXES = ("biorxiv:", "medrxiv:", "crossref:", "europepmc:", "osf:", "pubmed:")
 _GENERATION = re.compile(r"[0-9a-f]{16,64}\Z", re.ASCII)
 _OA_AUTHOR = re.compile(r"A[1-9][0-9]{3,11}")
@@ -363,10 +363,10 @@ def _pairs(pairs, where):
 def _new(view, generated, papers, aliases=None):
     _keys(view, ("feeds", "rows"), "views.new")
     feeds = view["feeds"]
-    _keys(feeds, _FEEDS, "views.new.feeds")
+    _keys(feeds, _FEEDS if isinstance(feeds, dict) and "ssrn" in feeds else _FEEDS[:-1], "views.new.feeds")
     for source, feed in feeds.items():
         where = f"views.new.feeds.{source}"
-        is_dated = source in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc")
+        is_dated = source in ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc", "ssrn")
         expected_keys = ("status", "date", "checked_at", "items", "dates") if is_dated else ("status", "date", "checked_at", "items")
         _keys(feed, expected_keys, where)
         status = feed["status"]

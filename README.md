@@ -26,7 +26,7 @@
 
 ---
 
-Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics and author IDs, and a retraction-integrity badge.
+Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **SSRN**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics and author IDs, and a retraction-integrity badge.
 
 - **Zero dependencies:** Python 3.12+ standard library only—no `pip install`, no `npm`, no build step.
 - **Static & self-contained:** One static [`site/index.html`](site/index.html) client reading a validated public `data.json`, paired with a companion `state.json` and an RSS 2.0 `feed.xml` for Hot and New.
@@ -65,7 +65,7 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **3 Months** | Top movers measured over a 90-day archive baseline | HF vote gains (90-day window) |
 | **6 Months** | Top movers measured over a 180-day archive baseline | HF vote gains (180-day window) |
 | **Year** | Top movers measured over a 365-day archive baseline | HF vote gains (365-day window) |
-| **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) | Date descending, deterministic shuffle within a date |
+| **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) + recent SSRN DOI registrations | Date descending, deterministic shuffle within a date |
 | **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across ranked views and New | Ranked views → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
 | **Following** | Papers by authors you follow (browser-local) | Newest first |
@@ -105,7 +105,7 @@ Each hourly build gathers independent feeds and attention readings, paginates th
 flowchart LR
     subgraph Feeds["Discovery & Attention"]
         A[arXiv RSS & Atom]
-        B[bioRxiv, medRxiv, OSF, PubMed, Europe PMC]
+        B[bioRxiv, medRxiv, OSF, PubMed, SSRN, Europe PMC]
         C[HF Daily Papers]
         D[HN Algolia, Lobste.rs & Bluesky]
     end
@@ -231,6 +231,7 @@ Measured 29 Nov – 13 Dec 2026: **99.7%** tick availability, **99.85%** metadat
 | `export.arxiv.org/api/query` | Missing metadata for arXiv movers | ≤ 25 Atom batches (≤ 60 total arXiv calls) |
 | [bioRxiv / medRxiv API](https://api.biorxiv.org/) | First postings (`New`) & preprint DOI metadata | ≤ 20 calls per server |
 | [OSF Preprints API](https://api.osf.io/v2/preprints/) | First postings (`New`) from PsyArXiv, SocArXiv and EdArXiv | 3 provider queries (≤ 25 each) |
+| SSRN via Crossref | `New` by DOI registration date | 1 request for the latest 100 posted records in 7 UTC days |
 | [PubMed E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25497/) | `New` preprints and flagship journal articles | 1 esearch + 1 esummary (≤ 100 IDs) |
 | [Europe PMC REST](https://europepmc.org/RestfulWebService) | `New` Research Square &amp; Preprints.org preprints | ≤ 3 cursor pages (≤ 150 items) per day |
 | [HN Algolia](https://hn.algolia.com/api), [Lobste.rs](https://lobste.rs/) & [Bluesky Search](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts) | Attention gains across supported paper/publisher domains | 8 HN + 6 Lobste.rs + 16 Bluesky calls (26h history) |
@@ -270,4 +271,4 @@ The workflow at [`.github/workflows/paper-news.yml`](.github/workflows/paper-new
 
 ## License & Attribution
 
-[MIT](LICENSE) · Retains the notice of the Repo News code it adapts. Vote data comes from [hysts-bot-data](https://huggingface.co/hysts-bot-data). Paper metadata comes from [arXiv](https://arxiv.org/) (thank you to arXiv for use of its open access interoperability), bioRxiv, medRxiv, OSF, PubMed, Europe PMC, Crossref, OpenAlex, OpenReview, and Semantic Scholar. Paper News links to original sources and never hosts PDFs.
+[MIT](LICENSE) · Retains the notice of the Repo News code it adapts. Vote data comes from [hysts-bot-data](https://huggingface.co/hysts-bot-data). Paper metadata comes from [arXiv](https://arxiv.org/) (thank you to arXiv for use of its open access interoperability), bioRxiv, medRxiv, OSF, PubMed, SSRN, Europe PMC, Crossref, OpenAlex, OpenReview, and Semantic Scholar. Paper News links to original sources and never hosts PDFs.

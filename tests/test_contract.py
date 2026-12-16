@@ -197,6 +197,8 @@ def fake_get(url):
         data = {"notes": openreview_notes(query["term"][0].strip('"')), "count": 0}
     elif url.startswith("https://lobste.rs/"):
         data = []
+    elif url.startswith("https://api.crossref.org/works?"):
+        data = {"message": {"items": []}}
     elif url.startswith("https://api.osf.io/v2/preprints/?"):
         data = {"data": []}
     elif url.startswith("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?"):
@@ -224,8 +226,8 @@ class Contract(unittest.TestCase):
         self.assertEqual(doc["generated_at"], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertEqual(set(doc["papers"]), {A, B, C, E, F, H})
         self.assertEqual(tuple(doc["views"]["new"]["feeds"]),
-                         ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc"))
-        for source in ("osf", "pubmed", "europepmc"):
+                         ARCHIVES + ("biorxiv", "medrxiv", "osf", "pubmed", "europepmc", "ssrn"))
+        for source in ("osf", "pubmed", "europepmc", "ssrn"):
             self.assertEqual(doc["views"]["new"]["feeds"][source]["status"], "quiet")
             self.assertEqual(doc["views"]["new"]["feeds"][source]["date"], None)
             self.assertEqual(doc["views"]["new"]["feeds"][source]["items"], {})
