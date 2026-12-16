@@ -252,6 +252,10 @@ cyclicDoc.aliases = { '2612.00001': '2612.00002', '2612.00002': '2612.00001' };
 assert.strictEqual(ui.validDoc(cyclicDoc), false);
 
 // parseHash checks
+for (const hash of ['', '#', '#discover']) {
+  globalThis.location.hash = hash;
+  assert.deepStrictEqual(ui.parseHash(), { view: 'discover', subject: '', page: 1 });
+}
 globalThis.location.hash = '#24h+crossref:Computer%20Science+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: '24h', subject: 'crossref:Computer Science', page: 2 });
 globalThis.location.hash = '#new+europepmc:Clinical%20Medicine';

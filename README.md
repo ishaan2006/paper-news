@@ -28,7 +28,7 @@
 
 Paper News tracks measured net gains—not raw lifetime totals—across **arXiv**, **bioRxiv**, **medRxiv**, **OSF Preprints**, **PubMed**, **SSRN**, **Europe PMC**, and **DOI-linked journal papers** using Hugging Face Daily Papers votes, Hacker News points, Lobste.rs points, and Bluesky reactions, enriched with OpenReview venue badges, Semantic Scholar citations/TLDRs, OpenAlex broad-field topics and author IDs, and a retraction-integrity badge.
 
-[Discover](https://ishaan2006.github.io/paper-news/#discover) is an opt-in ranking experiment. Use **Why this paper?** for score inputs and related research. For you and Catch up use local browser storage. Hot remains the default. [Design and promotion criteria](docs/research-discovery.md)
+[Discover](https://ishaan2006.github.io/paper-news/#discover) is the default homepage. Use **Why this paper?** for score inputs and related research. For you and Catch up use local browser storage. Open [Hot](https://ishaan2006.github.io/paper-news/#hot) for the original attention ranking. [Design and promotion criteria](docs/research-discovery.md)
 
 Subscribe to [Discover](https://ishaan2006.github.io/paper-news/discover.xml), [Quant](https://ishaan2006.github.io/paper-news/quant.xml) or [Interp](https://ishaan2006.github.io/paper-news/interp.xml).
 
