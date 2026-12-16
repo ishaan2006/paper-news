@@ -12,12 +12,17 @@ from scripts.paper_ids import doi_key
 from scripts.sources import safe_code, OPENALEX_URL
 
 
-def fetch(url):
+def download(url):
     with urlopen(Request(url, headers={"User-Agent": "PaperNews/1.0 (+https://github.com/ishaan2006/paper-news)"}), timeout=7) as r:
         body = r.read(4000001)
         if len(body) > 4000000:
             raise ValueError("oversize response")
-        return json.loads(body)
+        return body
+
+
+def fetch(url):
+    from scripts.cache import read
+    return read(url, 6 * 3600, 4000000, lambda: download(url), json.loads)
 
 
 def doi(key):

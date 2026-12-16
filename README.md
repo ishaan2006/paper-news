@@ -32,6 +32,10 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 
 Subscribe to [Discover](https://ishaan2006.github.io/paper-news/discover.xml), [Quant](https://ishaan2006.github.io/paper-news/quant.xml) or [Interp](https://ishaan2006.github.io/paper-news/interp.xml).
 
+Use Published to show works with a dated publication record from Crossref or OpenAlex. This does not certify peer review. Preprints includes preprint-server records without a confirmed publication. All papers includes records of uncertain status. The selection stays in this browser.
+
+The refresh job sets `PN_CACHE_DIR=.upstream` outside the public site. GitHub Actions restores compressed commit-specific vote snapshots (366 days) and exact research-link queries (6 hours). The job trims the cache to 64 MiB. Live feed counters and retraction checks still refresh independently. Leave the variable unset to bypass this cache locally.
+
 After a refresh, run `python3 -m scripts.discovery site/data.json`, then `python3 -m scripts.graph site/data.json` for optional links. Keep candidates.json and pilots.json outside the published site. The workflow caches rolling candidates and stores daily observation archives in Actions for 35 days. Public repository artifacts contain public research observations only.
 
 For a blind comparison, download and unpack daily observations into a shared directory. Run `python3 -m scripts.benchmark observations --export blind.jsonl`, assign grades 0–3 per the design, and run `python3 -m scripts.benchmark observations --grades blind.jsonl`. Missing judgments leave the evaluation pending. Historical coverage depends on cache retention and provider availability.

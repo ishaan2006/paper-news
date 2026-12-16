@@ -130,6 +130,9 @@ class OptionalSourceTests(unittest.TestCase):
             return 200, {}, json.dumps({"message": record}).encode()
         metadata, evidence = sources.fetch_crossref(get, "doi:10.1234/journal", now)
         self.assertEqual(metadata["source"], "crossref")
+        self.assertEqual(metadata["publication"], "2026-12-01")
+        record["published-online"]["date-parts"] = [[2026]]
+        self.assertNotIn("publication", sources.fetch_crossref(get, "doi:10.1234/journal", now)[0])
         self.assertEqual(metadata["page"], "https://doi.org/10.1234/journal")
         self.assertNotIn("abstract", metadata)
         self.assertEqual(evidence, [("doi:10.1101/2026.01.01.123456", "doi:10.1234/journal")])
@@ -281,7 +284,7 @@ class OptionalSourceTests(unittest.TestCase):
         def get(url):
             seen.append(url)
             qs = parse_qs(urlsplit(url).query)
-            self.assertEqual(qs["select"], ["doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index"])
+            self.assertEqual(qs["select"], ["doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index,type,publication_date,primary_location"])
             filter_value = qs["filter"][0]
             self.assertIn("doi:https://doi.org/10.1038/s41586-026-00001-0", filter_value)
             self.assertIn("https://doi.org/10.48550/arXiv.2612.00001", filter_value)

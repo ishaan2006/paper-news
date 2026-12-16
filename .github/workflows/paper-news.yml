@@ -32,6 +32,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      PN_CACHE_DIR: .upstream
     permissions:
       contents: read
       actions: read
@@ -53,6 +55,12 @@ jobs:
           path: .history/candidates.json
           key: candidates-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: candidates-v1-
+      - uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: .upstream
+          key: upstream-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: upstream-v1-
       - name: Build and validate
         env:
           PN_PREVIOUS_CANDIDATES: .history/candidates.json
@@ -76,6 +84,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         run: python3 -m scripts.graph site/data.json
+      - run: python3 -m scripts.cache
+        continue-on-error: true
       - name: Archive observations outside Pages
         run: |
           python3 -m scripts.archive site/data.json observations

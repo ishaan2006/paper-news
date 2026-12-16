@@ -178,6 +178,11 @@ footer p{max-width:70ch;margin:6px 0}
 .compact .paper{padding:9px 0}
 .compact .paper-meta:not(:first-of-type),.compact .paper-tldr{display:none}
 .compact .paper-title{font-size:14px;margin:0}
+.publication-filter{display:flex;gap:3px;margin:12px 0 6px;align-items:center}
+.publication-filter button{font:inherit;font-size:13px;color:var(--muted);background:transparent;border:1px solid transparent;border-radius:6px;padding:7px 12px;cursor:pointer}
+.publication-filter button:hover{background:var(--card)}
+.publication-filter button[aria-pressed=true]{color:var(--vote);border-color:var(--tagline);background:var(--card);font-weight:650}
+@media(pointer:coarse){.publication-filter button{min-height:44px}}
 </style>
 </head>
 <body>
@@ -192,6 +197,11 @@ footer p{max-width:70ch;margin:6px 0}
 <nav class="subjects" aria-label="Filter papers by subject" id="subjects"></nav>
 <div class="search-bar"><input type="search" id="search" placeholder="Search papers…" aria-label="Search papers" autocomplete="off"><button type="button" id="search-clear" class="search-clear hidden" aria-label="Clear search">Clear</button></div>
 <span class="stamp" id="stamp"></span>
+</div>
+<div class="publication-filter" role="group" aria-label="Publication status">
+<button type="button" data-status="all">All papers</button>
+<button type="button" data-status="published" title="Records with a confirmed publication date">Published</button>
+<button type="button" data-status="preprint">Preprints</button>
 </div>
 <p class="intro" id="intro"></p>
 <div id="discovery"></div>
@@ -1187,6 +1197,19 @@ footer p{max-width:70ch;margin:6px 0}
     return selected.concat(items.filter(x=>!used.has(x.id)));
   }
 
+  function publicationStatus(p) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(p.publication) && Number.isFinite(Date.parse(p.publication))) return 'published';
+    if (p.publication==='preprint' || ['arxiv','ssrn','biorxiv','medrxiv','osf','europepmc'].includes(p.source)) return 'preprint';
+    return 'unknown';
+  }
+  function publicationLabel(p) {
+    const status = publicationStatus(p);
+    if (status==='unknown') return '';
+    const day = status==='published' ? p.publication : p.submitted_at?.slice(0,10);
+    const label = status==='published' ? 'Published' : 'Preprint';
+    return day && Number.isFinite(Date.parse(day)) ? label+' · '+utc(day,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}) : label;
+  }
+
   function paperRow(id, row, kind, rank, s, rankView = null) {
     id = canonical(id);
     const stored = currentPaper(id), local = saved.find(x => canonical(x.id) === id), p = stored || local;
@@ -1197,6 +1220,12 @@ footer p{max-width:70ch;margin:6px 0}
     if (page) title.append(label);
     main.append(title);
     let source = el('p', 'paper-meta', `${sourceName(p, id)}${p.venue ? ` · ${prose(p.venue)}` : ''}`);
+    const publication = publicationLabel(p);
+    if (publication) source.append(document.createTextNode(' · '+publication));
+    if (kind!=='new' && !p.submitted_at && publicationStatus(p)!=='published') {
+      const day = doc?.views.new.rows.find(x=>x.id===id)?.date;
+      if (day && Number.isFinite(Date.parse(day))) source.append(document.createTextNode(' · '+(p.source==='ssrn'?'Registered ':'Announced ')+utc(day,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})));
+    }
     if (p.retracted === true || local?.retracted === true) source.append(el('span', 'retracted', 'Retracted'));
     if (s.view==='home') {
       source.append(el('span','pick-label',' · '+row.label));
@@ -1307,7 +1336,7 @@ footer p{max-width:70ch;margin:6px 0}
         if (date) {
           let t = document.createElement('time');
           t.dateTime = date;
-          t.textContent = `Announced ${utc(date + 'T00:00:00Z', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+          t.textContent = `${p.source==='ssrn'?'Registered':'Announced'} ${utc(date + 'T00:00:00Z', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
           m.append(t);
         }
         if (row?.kind === 'cross') m.append(sep(), document.createTextNode('Cross-listed'));
@@ -1348,6 +1377,7 @@ footer p{max-width:70ch;margin:6px 0}
         pdf: pdfUrl(p, id),
         venue: p.venue ?? null,
         submitted_at: p.submitted_at ?? null,
+        publication: p.publication ?? null,
         version: p.version ?? null,
         s2_count: p.s2?.citations ?? null,
         openalex_citations: p.openalex_citations ?? null,
@@ -1519,6 +1549,14 @@ footer p{max-width:70ch;margin:6px 0}
     const searchInput = $('#search'), searchClear = $('#search-clear');
     if (searchInput && document.activeElement !== searchInput) searchInput.value = s.q || '';
     if (searchClear) searchClear.classList.toggle('hidden', !(s.q || searchInput?.value?.trim?.()));
+    const statusFilter = ['published','preprint'].includes(settings.status) ? settings.status : 'all';
+    for (const button of $('.publication-filter')?.children || []) {
+      button.setAttribute('aria-pressed', String(statusFilter===button.dataset.status));
+      button.onclick = () => {
+        saveHome({status:button.dataset.status});
+        navigate({...s,page:1});
+      };
+    }
     activeViews(s);
     renderSubjects(s);
     $('#discovery')?.replaceChildren();
@@ -1611,6 +1649,7 @@ footer p{max-width:70ch;margin:6px 0}
 
     let filtered = all.filter(x => {
       const p = currentPaper(x.id) || saved.find(q => canonical(q.id) === canonical(x.id));
+      if (statusFilter!=='all' && (!p || publicationStatus(p)!==statusFilter)) return false;
       if (s.view === 'quant') {
         x.topic = quantTopic(p);
         if (!x.topic) return false;
@@ -1622,6 +1661,7 @@ footer p{max-width:70ch;margin:6px 0}
       return inSubject(p, s.subject) && matchesQuery(p, canonical(x.id), s.q);
     });
 
+    if (statusFilter!=='all' && !filtered.length && all.length) notice.append(el('span','','No matches for this publication status. Try All papers. '));
     if (s.view==='home' && index?.rows) {
       filtered=homeList(filtered,s.feed,notice);
       heading.textContent=(homeFeeds[s.feed]||'Home')+' · '+filtered.length.toLocaleString()+' papers';
@@ -1646,7 +1686,7 @@ footer p{max-width:70ch;margin:6px 0}
     renderProfile(s);
 
     const exportItems = s.view === 'saved'
-      ? (filtered.length ? filtered.map(x => ({ ...saved.find(p => canonical(p.id) === canonical(x.id)), ...(currentPaper(x.id) || {}), id: canonical(x.id) })) : saved)
+      ? (filtered.length ? filtered.map(x => ({ ...saved.find(p => canonical(p.id) === canonical(x.id)), ...(currentPaper(x.id) || {}), id: canonical(x.id) })) : statusFilter==="all" ? saved : [])
       : [];
     renderSavedActions(s, exportItems);
 

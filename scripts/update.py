@@ -764,6 +764,8 @@ def _openalex_metrics(papers, get, old, ranked, now, aliases=None):
         prior = (old or {}).get("papers", {}).get(key, {})
         if paper.get("retracted") or prior.get("retracted"):
             withdrawn.add(key)
+        if "publication" in prior:
+            paper.setdefault("publication", prior["publication"])
         if "openalex_citations" in prior:
             paper["openalex_citations"] = prior["openalex_citations"]
         if key in ranked or key.startswith("doi:"):
@@ -788,6 +790,13 @@ def _openalex_metrics(papers, get, old, ranked, now, aliases=None):
                 withdrawn.add(key)
             elif entry.get("retracted") is False:
                 withdrawn.discard(key)
+            target = papers.get(aliases.get(key, key))
+            published = entry.get("publication")
+            if target is not None and published:
+                if published == "preprint":
+                    target.setdefault("publication", published)
+                elif published <= _stamp(now)[:10] and target.get("publication", "preprint") == "preprint":
+                    target["publication"] = published
             if key not in papers:
                 continue
             paper = papers[key]

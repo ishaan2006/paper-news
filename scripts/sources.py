@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from scripts import cache
 import logging
 import os
 import re
@@ -277,7 +278,9 @@ def _fetch_json(get, url, limit):
 
 def fetch_counts(get, sha):
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha): raise ValueError("invalid commit SHA")
-    return counters(_get_body(get, f"{HUB}/datasets/hysts-bot-data/daily-papers-stats/resolve/{sha}/data.json", LIMITS["counts"]))
+    url = f"{HUB}/datasets/hysts-bot-data/daily-papers-stats/resolve/{sha}/data.json"
+    limit = LIMITS["counts"]
+    return cache.read(url, 366 * 86400, limit, lambda: _get_body(get, url, limit), counters)
 
 
 def _get_body(get, url, limit):
@@ -728,10 +731,14 @@ def _crossref_paper(message, key, now):
                 "version": None, "submitted_at": submitted, "checked_at": stamp, "code": abstract_code(message.get("abstract")),
                 "source": "crossref", "page": page, "pdf": pdf,
                 "fields": paper_fields(subjects), "venue": venue}
-    if is_preprint and re.fullmatch(r"10\.2139/ssrn\.[0-9]+", doi):
-        metadata["source"] = "ssrn"
+    if is_preprint:
         if not isinstance(date_parts, list) or not date_parts or not isinstance(date_parts[0], list) or len(date_parts[0]) < 3:
             metadata["submitted_at"] = None
+        metadata["publication"] = "preprint"
+    elif submitted and submitted <= stamp and len(date_parts[0]) == 3:
+        metadata["publication"] = submitted[:10]
+    if is_preprint and re.fullmatch(r"10\.2139/ssrn\.[0-9]+", doi):
+        metadata["source"] = "ssrn"
     snippet = abstract_snippet(message.get("abstract"))
     if snippet is not None:
         metadata["abstract"] = snippet
@@ -1184,7 +1191,7 @@ def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
             requested.append((key, doi_url))
     if not requested:
         return {}
-    select = "doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index" if include_retracted else "doi,primary_topic"
+    select = "doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index,type,publication_date,primary_location" if include_retracted else "doi,primary_topic"
     if people:
         select += ",authorships"
     result = {}
@@ -1214,6 +1221,14 @@ def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
                 from scripts.paper_ids import abstract_snippet
                 result[key]["abstract"] = abstract_snippet(abstract)
                 result[key]["code"] = abstract_code(abstract)
+            location = row.get("primary_location")
+            if row.get("type") == "preprint":
+                result[key]["publication"] = "preprint"
+            elif row.get("type") in ("article", "review") and isinstance(location, dict) and location.get("is_published") is True:
+                try:
+                    result[key]["publication"] = date.fromisoformat(row.get("publication_date")).isoformat()
+                except (TypeError, ValueError):
+                    pass
             count = row.get("cited_by_count")
             if include_retracted and type(count) is int and 0 <= count <= 2**53 - 1:
                 result[key]["citations"] = count

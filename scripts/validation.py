@@ -112,6 +112,12 @@ def _paper(record, paper_id, generated, internal=False):
             "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
     if internal: keys += ("checked_at",)
     expected = set(keys)
+    if isinstance(record, dict) and "publication" in record:
+        expected.add("publication")
+        pub = record["publication"]
+        if pub != "preprint" and (not isinstance(pub, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", pub)
+                                  or date.fromisoformat(pub) > generated.date()):
+            _fail("invalid publication date")
     if isinstance(record, dict) and "openalex_citations" in record:
         expected.add("openalex_citations")
         _count(record["openalex_citations"], f"papers[{paper_id}].openalex_citations")

@@ -1435,7 +1435,7 @@ assert.strictEqual(searchInput.blurred, true);
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { VIEWS, homeList, diversify, trackMatch, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
+            "globalThis.__ui = { publicationStatus, publicationLabel, VIEWS, homeList, diversify, trackMatch, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
             "activeViews, render, active, setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -1543,6 +1543,10 @@ const findAll = (n, pred, out = []) => {
 };
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
+assert.strictEqual(ui.publicationStatus({source:'pubmed'}),'unknown');
+assert.strictEqual(ui.publicationLabel({source:'arxiv',publication:'2026-12-10'}),'Published · 10 Dec 2026');
+assert.strictEqual(ui.publicationStatus({source:'ssrn'}),'preprint');
+assert.strictEqual(ui.publicationLabel({source:'arxiv'}),'Preprint');
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
 assert.deepStrictEqual(ui.VIEWS, ['home', 'discover', 'hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following']);
 globalThis.location.hash = '#discover+track:methods+month+p2';
