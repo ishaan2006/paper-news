@@ -440,10 +440,10 @@ footer p{max-width:70ch;margin:6px 0}
 
   function textOr(value, fallback = '') { return typeof value === 'string' && value ? value : fallback; }
 
-  const TEX = { aa: 'å', AA: 'Å', ss: 'ß', ae: 'æ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', times: '×', cdot: '·', pm: '±', mp: '∓', sim: '∼', approx: '≈', propto: '∝', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ll: '≪', gg: '≫', to: '→', rightarrow: '→', leftarrow: '←', infty: '∞', ell: 'ℓ', hbar: 'ℏ', partial: '∂', nabla: '∇', star: '⋆', ast: '∗', circ: '∘', prime: '′', odot: '⊙', oplus: '⊕', otimes: '⊗', in: '∈', sqrt: '√', langle: '⟨', rangle: '⟩', dots: '…', ldots: '…', cdots: '⋯' };
+  const TEX = { invfb: ' fb⁻¹', i: 'ı', pounds: '£', equiv: '≡', setminus: '∖', lesssim: '≲', sum: '∑', aa: 'å', AA: 'Å', ss: 'ß', ae: 'æ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', times: '×', cdot: '·', pm: '±', mp: '∓', sim: '∼', approx: '≈', propto: '∝', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ll: '≪', gg: '≫', to: '→', rightarrow: '→', leftarrow: '←', infty: '∞', ell: 'ℓ', hbar: 'ℏ', partial: '∂', nabla: '∇', star: '⋆', ast: '∗', circ: '∘', prime: '′', odot: '⊙', oplus: '⊕', otimes: '⊗', in: '∈', sqrt: '√', langle: '⟨', rangle: '⟩', dots: '…', ldots: '…', cdots: '⋯' };
   // Inline TeX in titles ($A^2$-R1) becomes text with <sup>/<sub>; unknown commands such as \mathrm keep only their argument.
   function mathNodes(m) {
-    m = m.replace(/\\[,;:! ]/g, ' ').replace(/\\([A-Za-z]+)(\s*)/g, (_, c, sp) => TEX[c] ?? (/^(log|ln|exp|sin|cos|tan|max|min|sup|inf|lim|det|arg)$/.test(c) ? c + (sp && ' ') : '')).replace(/\\(.)/g, '$1');
+    m = m.replace(/\\[,;:! ]/g, ' ').replace(/\\([A-Za-z]+)(\s*)/g, (_, c, sp) => Object.hasOwn(TEX, c) ? TEX[c] : /^(?:rm|bf|it|mathrm|mathbf|mathcal|mathsf|mathbb|text|left|right)$/.test(c) ? '' : c + (sp && ' ')).replace(/\\(.)/g, '$1');
     const out = []; let i = 0, buf = '';
     const group = () => {
       if (m[i] !== '{') return m[i++] ?? '';
@@ -464,25 +464,53 @@ footer p{max-width:70ch;margin:6px 0}
     if (buf) out.push(buf);
     return out;
   }
-  function texNode(m) { const k = globalThis.katex; if (k) try { const n = el('span', 'math'); k.render(m, n, { output: 'mathml', throwOnError: true, strict: 'ignore' }); return [n]; } catch {} return mathNodes(m); }
+  function texNode(m) {
+    const macros = {};
+    // Keep author-defined symbols readable without guessing their definitions.
+    for (let attempt = 0; globalThis.katex && attempt < 6; attempt++) {
+      const n = el('span', 'math');
+      try {
+        globalThis.katex.render(m, n, { output: 'mathml', strict: 'ignore', macros: { ...macros } });
+        return [n];
+      } catch (error) {
+        const name = /^Undefined control sequence: \\([A-Za-z]+)$/.exec(error?.rawMessage)?.[1];
+        if (!name) break;
+        macros['\\' + name] = '\\mathrm{' + name + '}';
+      }
+    }
+    return mathNodes(m);
+  }
   // Some sources use TeX accents and symbols in prose outside math delimiters.
-  const accents = { "'": '\u0301', '"': '\u0308', '~': '\u0303', '^': '\u0302', '\x60': '\u0300', '.': '\u0307', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', u: '\u0306', r: '\u030a' };
+  const accents = { '=': '\u0304', "'": '\u0301', '"': '\u0308', '~': '\u0303', '^': '\u0302', '\x60': '\u0300', '.': '\u0307', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', u: '\u0306', r: '\u030a' };
+  function unwrapText(t) {
+    return t.replace(/\\texorpdfstring\{(?:[^{}]|\{[^{}]*\})*\}\{([^{}]+)\}/g, '$1')
+      .replace(/\\(?:[a-zA-Z]*[Ee]mph|textit|textbf|textrm|text|textsc|texttt|textsf|underline)\{([^{}]*)\}/g, '$1');
+  }
   function prose(t) {
-    return t.replace(/(?<=\d)\s*(?:\^?\{\\(?:deg|degree|circ)\}|\^?\\(?:deg|degree|circ)\b)/g, '°')
-      .replace(/\\(?:emph|textit|textbf|textrm|text)\{([^{}]*)\}/g, '$1')
-      .replace(/\{(\\['"~^\x60.][a-zA-Z])\}/g, '$1')
-      .replace(/\\(['"~^\x60.])([a-zA-Z])|\\(['"~^\x60.vHckur])\{([a-zA-Z])\}/g,
+    return unwrapText(t).replace(/(?<=\d)\s*(?:\^?\{\\(?:deg|degree|circ)\}|\^?\\(?:deg|degree|circ)\b)/g, '°')
+      .replace(/\\(['^"~])\{\\i\}/g, '\\$1i')
+      .replace(/\\ /g, ' ')
+      .replace(/\{\\(?:em|it|bf|rm)\s+([^{}]+)\}/g, '$1')
+      .replace(/\\cite(?:\[([^\]]+)\])?\{([^{}]+)\}/g, (_, note, key) => '[' + key + (note ? ', ' + note.replace(/~/g, ' ') : '') + ']')
+      .replace(/\{(\\['"~^\x60.=][a-zA-Z])\}/g, '$1')
+      .replace(/\\(['"~^\x60.=])([a-zA-Z])|\\(['"~^\x60.=vHckur])\{([a-zA-Z])\}/g,
         (_, mark, ch, grouped, letter) => ((ch || letter) + accents[mark || grouped]).normalize('NFC'))
-      .replace(/\{\\([a-zA-Z]+)\}|\\([a-zA-Z]+)\b/g, (raw, group, bare) =>
+      .replace(/\{\\([a-zA-Z]+)\}|\\([a-zA-Z]+)(?![a-zA-Z])/g, (raw, group, bare) =>
         Object.hasOwn(TEX, group || bare) ? TEX[group || bare] : raw)
       .replace(/\\([&%#_])/g, '$1').replace(/(?<=\S)---(?=\S)/g, '—').replace(/(?<=[\p{L}\d])--(?=\p{L}|\d)/gu, '–');
   }
 
-  const INLINE_MATH = /(\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\])/s;
+  const INLINE_MATH = /(\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]|\\begin\{equation\*?\}.+?\\end\{equation\*?\})/s;
   function mathText(t) {
-    const parts = t.split(INLINE_MATH);
+    const parts = unwrapText(t).split(INLINE_MATH);
     return parts.flatMap((part, i) => {
-      if (!(i % 2)) return part ? [prose(part)] : [];
+      if (!(i % 2)) {
+        // Abstract snippets can end mid-formula. Keep the fragment without inventing a closing term.
+        const cut = /\$([^$]*\\[A-Za-z]+[^$]*)…$/.exec(part);
+        if (cut) return [prose(part.slice(0, cut.index)), ...mathNodes(cut[1]), '…'];
+        return part ? [prose(part)] : [];
+      }
+      if (part.startsWith('\\begin')) return texNode(part.replace(/\\(?:begin|end)\{equation\*?\}/g, ''));
       const width = part.startsWith('$') && !part.startsWith('$$') ? 1 : 2;
       return texNode(part.slice(width, -width));
     });

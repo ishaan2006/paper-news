@@ -931,6 +931,18 @@ assert.ok(textOf(hotStats).includes('in 6h · 41 total · +42 HN pts · PDF · a
 
 // Inline TeX titles render as text plus sup/sub elements, never raw markup
 const tex = t => ui.mathText(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
+assert.strictEqual(tex('$\\G^2 + \\Prob(X)$'), 'G<sup>2</sup> + Prob(X)');
+assert.strictEqual(tex('\\textbf{\\textsc{Model}} and F{\\i}rat'), 'Model and Fırat');
+assert.strictEqual(tex('See \\cite[Section~7]{MN} for {\\pounds}5.'), 'See [MN, Section 7] for £5.');
+assert.strictEqual(tex('\\texorpdfstring{$E_{x}$}{Energy}'), 'Energy');
+assert.strictEqual(tex('\\textsc{Max-$d$-Clique}'), 'Max-d-Clique');
+assert.strictEqual(tex('Probability $\\Pr(Q…'), 'Probability Pr(Q…');
+const katex = require(process.argv[4]);
+globalThis.katex = { render: (m, n, opts) => { n.textContent = katex.renderToString(m, opts); } };
+const rendered = tex('$\\G^2 + \\Prob(X)$');
+assert.ok(rendered.includes('<msup>') && rendered.includes('>G<') && rendered.includes('>P<'), rendered);
+assert.ok(tex('\\begin{equation*}x^2\\end{equation*}').includes('<msup>'));
+delete globalThis.katex;
 assert.strictEqual(tex('360{\\deg}-JEPA'), '360°-JEPA');
 assert.strictEqual(tex('90^{\\circ} and 45\\degree'), '90° and 45°');
 assert.strictEqual(tex('Schr\\"odinger---Erd\\H{o}s \\& {\\alpha}'), 'Schrödinger—Erdős & α');
@@ -981,7 +993,7 @@ assert.ok(!textOf(fullSpan).includes('$'), textOf(fullSpan));
             script_file.write_text(instrumented, encoding="utf-8")
             runner_file.write_text(runner, encoding="utf-8")
             proc = subprocess.run(
-                [node, str(runner_file), str(fixture_file), str(script_file)],
+                [node, str(runner_file), str(fixture_file), str(script_file), str(ROOT / "site/vendor/katex/katex.min.js")],
                 capture_output=True,
                 text=True,
             )
