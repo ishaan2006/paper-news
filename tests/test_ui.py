@@ -252,9 +252,9 @@ cyclicDoc.aliases = { '2612.00001': '2612.00002', '2612.00002': '2612.00001' };
 assert.strictEqual(ui.validDoc(cyclicDoc), false);
 
 // parseHash checks
-for (const hash of ['', '#', '#discover']) {
+for (const hash of ['', '#', '#home']) {
   globalThis.location.hash = hash;
-  assert.deepStrictEqual(ui.parseHash(), { view: 'discover', subject: '', page: 1 });
+  assert.deepStrictEqual(ui.parseHash(), { view: 'home', subject: '', page: 1 });
 }
 globalThis.location.hash = '#24h+crossref:Computer%20Science+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: '24h', subject: 'crossref:Computer Science', page: 2 });
@@ -1425,7 +1425,7 @@ assert.strictEqual(searchInput.blurred, true);
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { VIEWS, diversify, trackMatch, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
+            "globalThis.__ui = { VIEWS, homeList, diversify, trackMatch, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
             "activeViews, render, active, setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -1534,7 +1534,7 @@ const findAll = (n, pred, out = []) => {
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
-assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'discover', 'new', 'quant', 'interp', 'saved', 'following']);
+assert.deepStrictEqual(ui.VIEWS, ['home', 'discover', 'hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following']);
 globalThis.location.hash = '#discover+track:methods+month+p2';
 assert.deepStrictEqual(ui.parseHash(), {view:'discover',subject:'',page:2,track:'methods',period:'month'});
 assert.strictEqual(ui.hashFor(ui.parseHash()),location.hash);
@@ -1620,11 +1620,22 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', '', 'Discover', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
-assert.deepStrictEqual(viewsNav.children[1].children.slice(1).map(o => o.value), ['week', 'month', '3month', '6month', 'year']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['Home', 'Discover', '24h', '', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
+assert.deepStrictEqual(viewsNav.children[3].children.slice(1).map(o => o.value), ['week', 'month', '3month', '6month', 'year']);
 globalThis.location.hash = '#month';
 assert.strictEqual(ui.parseHash().view, 'month');
 ui.setDoc(doc);
+
+globalThis.location.hash = '#home+rising+p2';
+assert.deepStrictEqual(ui.parseHash(), {view:'home',subject:'',feed:'rising',page:2});
+assert.strictEqual(ui.hashFor(ui.parseHash()),location.hash);
+const picks = Object.keys(doc.papers).map((id,i)=>({id,row:{score:i,attention:1,low:i===0,relevance:i===0?1:0,why:'Followed topic',followed:i===0}}));
+const homeRows = ui.homeList(picks);
+assert.strictEqual(homeRows[0].id,picks[0].id);
+assert.strictEqual(new Set(homeRows.map(x=>x.id)).size,picks.length);
+assert.strictEqual(ui.homeList(picks,'low').length,1);
+assert.strictEqual(ui.homeList(picks,'follow').length,1);
+assert.strictEqual(ui.homeList(picks,'random').length,picks.length);
 
 // Check deduplication & priority order (2612.10001 from hot, 2612.10002 from 24h, 2612.10003 from week, 2612.10004 from new)
 globalThis.location.hash = '#interp';
