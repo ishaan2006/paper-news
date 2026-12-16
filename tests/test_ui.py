@@ -1556,7 +1556,7 @@ const findAll = (n, pred, out = []) => {
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
-assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved', 'following']);
+assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following']);
 globalThis.location.hash = '#interp+focus%3Aneuro+q:sae+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: 'interp', subject: 'focus:neuro', page: 2, q: 'sae' });
 assert.strictEqual(ui.hashFor({ view: 'interp', subject: 'focus:interp', page: 1 }), '#interp+focus%3Ainterp');
@@ -1632,7 +1632,7 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
 globalThis.location.hash = '#month';
 assert.strictEqual(ui.parseHash().view, 'month');
 ui.setDoc(doc);
@@ -1664,6 +1664,18 @@ assert.strictEqual(elements.get('#results').children.length, 2);
 globalThis.location.hash = '#interp+focus%3Aneuro';
 ui.render();
 assert.strictEqual(elements.get('#results').children.length, 3);
+
+doc.papers['2612.10001'].title = 'Time-series forecasting';
+doc.papers['2612.10004'].subjects = ['q-fin.TR'];
+doc.papers['2612.10002'].title = 'Option pricing with jumps';
+doc.papers['2612.10005'].title = 'Quantization of neural networks';
+globalThis.location.hash = '#quant';
+ui.render();
+const quant = elements.get('#results').children;
+assert.strictEqual(quant.length, 3);
+assert.ok(textOf(quant[0]).includes('Option pricing'));
+assert.ok(textOf(quant[1]).includes('q-fin.TR'));
+assert.ok(textOf(quant[2]).includes('Time-series forecasting'));
 
 // Empty state notice with links to New / Hot
 globalThis.location.hash = '#interp+q:nonexistent_xyz';

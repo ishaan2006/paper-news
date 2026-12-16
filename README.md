@@ -66,6 +66,7 @@ Paper News tracks measured net gains—not raw lifetime totals—across **arXiv*
 | **6 Months** | Top movers measured over a 180-day archive baseline | HF vote gains (180-day window) |
 | **Year** | Top movers measured over a 365-day archive baseline | HF vote gains (365-day window) |
 | **New** | Announcements from all 20 arXiv archives + first postings from bioRxiv, medRxiv, OSF Preprints, PubMed, and Europe PMC (Research Square &amp; Preprints.org) + recent SSRN DOI registrations | Date descending, deterministic shuffle within a date |
+| **Quant** | Quantitative finance plus related forecasting, econometrics, probability and optimization papers from ranked views and New | Finance first, then methods, deduplicated by paper |
 | **Interp & Neuro** | ML interpretability and neurobiology papers aggregated across ranked views and New | Ranked views → New (deduplicated) |
 | **Saved** | Browser-local bookmarks with full offline metadata, link snapshots &amp; BibTeX/link export | Last saved first |
 | **Following** | Papers by authors you follow (browser-local) | Newest first |

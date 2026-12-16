@@ -34,7 +34,7 @@ body{background:var(--outer);color:var(--ink);font-family:-apple-system,BlinkMac
 .headrow{display:flex;align-items:center;gap:4px 18px;min-height:58px;padding:6px 0;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:9px;min-height:40px;white-space:nowrap;color:#171717;text-decoration:none;font-size:16px;font-weight:750;letter-spacing:-.25px}
 .mark{width:24px;height:24px;display:block;flex:none}
-.views{display:flex;align-items:center;flex-wrap:nowrap;gap:3px;min-width:0}
+.views{display:flex;align-items:center;flex-wrap:nowrap;gap:3px;min-width:0;overflow-x:auto}
 .views a{display:flex;align-items:center;position:relative;padding:7px 8px;line-height:1.25;white-space:nowrap;color:#392618;text-decoration:none;font-size:13px;font-weight:650;border:1px solid transparent;border-radius:6px}
 .views a:hover{color:#000}
 .views a.active{color:#fff;background:#2a1d14;border-color:#2a1d14;box-shadow:0 1px 2px rgba(78,35,10,.18)}
@@ -178,7 +178,7 @@ footer p{max-width:70ch;margin:6px 0}
 (() => {
   'use strict';
   const $ = s => document.querySelector(s),
-    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'interp', 'saved', 'following'],
+    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following'],
     RANKED_VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
     FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
@@ -199,6 +199,17 @@ footer p{max-width:70ch;margin:6px 0}
     INTERP_RE = /\b(?:mechanistic interpretability|sparse[- ]autoencoders?|activation patching|steering vectors?|feature steering|logit[- ]lens|induction heads?|monosemantic(?:ity)?|polysemantic(?:ity)?|superposition|dictionary learning|transcoders?|concept bottlenecks?|saliency maps?|feature attributions?|explainable ai|xai|explainability|interpretability|interpretable)\b/i,
     INTERP_CS_RE = /\b(?:probing|circuit discovery|representation analysis)\b/i,
     NEURO_RE = /\b(?:neurobiolog[a-z]*|neuroscienc[a-z]*|neuroimaging|neural circuit[a-z]*|connectom[a-z]*|electrophysiolog[a-z]*|synap[a-z]*|hippocamp[a-z]*|cortex|cortical|dendrit[a-z]*|spike trains?|fmri|eeg|meg|optogenetic[a-z]*|axon[a-z]*|astrocyte[a-z]*|glia[a-z]*|neuron[a-z]*|brain[- ]computer|subicular|mechanosensory|oxytocin|dopamin[a-z]*|seroton[a-z]*|striat[a-z]*|amygdala|cerebell[a-z]*|thalam[a-z]*)\b/i;
+
+  function quantTopic(p) {
+    if (!p) return '';
+    const subjects = p.subjects || [];
+    const text = [p.title, p.abstract, p.s2?.tldr, p.venue, ...subjects].filter(Boolean).join(' ');
+    if (subjects.some(x => /^q-fin(?:\.|$)/.test(x)) ||
+        /\b(?:quantitative finance|financial (?:markets?|returns?|risk|econometrics|time series|assets?|forecasting)|asset (?:pricing|allocation|returns?)|portfolio (?:optimization|selection|management|construction|allocation)|market (?:making|microstructure|impact|liquidity)|order books?|trading|arbitrage|hedging|stock (?:prices?|returns?|markets?|prediction)|equity (?:markets?|returns?)|option (?:pricing|prices?|valuation)|implied volatility|stochastic volatility|credit (?:risk|spreads?)|value at risk|expected shortfall|yield curves?|interest rates?|fixed income|foreign exchange|cryptocurrenc(?:y|ies)|factor investing|sharpe ratio|black.scholes)\b/i.test(text)) return 'Finance';
+    if (subjects.includes('econ.EM') ||
+        /\b(?:econometrics?|time[- ]series|forecast combination|probabilistic forecasting|cointegration|garch|kalman filter(?:ing|s)?|change[- ]?point detection|regime switching|state space models?|covariance estimation|heavy[- ]tailed|extreme value theory|stochastic (?:calculus|control|differential equations?|optimization)|optimal stopping|brownian motion|martingales?|monte carlo methods?|convex optimization|online learning|multi[- ]armed bandits?)\b/i.test(text)) return 'Methods';
+    return '';
+  }
 
   function matchFocus(paper) {
     if (!paper || typeof paper !== 'object') return { interp: false, neuro: false };
@@ -699,6 +710,7 @@ footer p{max-width:70ch;margin:6px 0}
         main.append(m);
       }
     }
+    if (s.view === 'quant') main.append(el('span', 'tag', quantTopic(p)));
     const subjects = p.subjects || [];
     if (subjects.length) {
       let m = el('p', 'paper-meta');
@@ -970,6 +982,7 @@ footer p{max-width:70ch;margin:6px 0}
       : s.view === '6month' ? 'Ranked by Hugging Face vote gains over 180 days.'
       : s.view === 'year' ? 'Ranked by Hugging Face vote gains over 365 days.'
       : s.view === 'new' ? 'Latest announcements across all available sources.'
+      : s.view === 'quant' ? 'Quantitative finance first, followed by methods for forecasting, risk and optimization.'
       : s.view === 'interp' ? 'ML interpretability and neurobiology papers across Hot, 24h, Week, and New.'
       : s.view === 'author' ? `Papers on Paper News by ${s.a}.`
       : s.view === 'inst' ? `Papers on Paper News with an author at ${s.i}.`
@@ -1022,7 +1035,7 @@ footer p{max-width:70ch;margin:6px 0}
         if (dates.length && Date.now() - Math.max(...dates.map(d => Date.parse(d + 'T00:00:00Z'))) > 96 * 3600000) notice.append(el('span', '', 'Latest edition is more than 96 hours old. '));
         if (Object.values(fs).some(f => f.status === 'quiet')) notice.append(el('span', '', 'Latest nonempty announcement. '));
       }
-    } else if (s.view === 'interp') {
+    } else if (s.view === 'interp' || s.view === 'quant') {
       const seen = new Set();
       for (const rv of RANKED_VIEWS) {
         for (const row of (doc?.views?.[rv]?.rows || [])) {
@@ -1048,6 +1061,10 @@ footer p{max-width:70ch;margin:6px 0}
 
     const filtered = all.filter(x => {
       const p = currentPaper(x.id) || saved.find(q => canonical(q.id) === canonical(x.id));
+      if (s.view === 'quant') {
+        x.topic = quantTopic(p);
+        if (!x.topic) return false;
+      }
       if (s.view === 'interp') {
         const f = matchFocus(p);
         if (!f.interp && !f.neuro) return false;
@@ -1055,6 +1072,7 @@ footer p{max-width:70ch;margin:6px 0}
       return inSubject(p, s.subject) && matchesQuery(p, canonical(x.id), s.q);
     });
 
+    if (s.view === 'quant') filtered.sort((a, b) => (a.topic === 'Methods') - (b.topic === 'Methods'));
     const pages = Math.max(1, Math.ceil(filtered.length / 30));
     if ((doc || s.view === 'saved') && s.page > pages) { navigate({ ...s, page: pages }, true); return; }
     const start = (s.page - 1) * 30, pageRows = filtered.slice(start, start + 30), list = $('#results');
@@ -1118,8 +1136,9 @@ footer p{max-width:70ch;margin:6px 0}
     if (!filtered.length && doc && s.view === 'author') notice.append(el('span', '', s.q || s.subject ? 'No papers by this author match this filter. ' : 'No papers by this author in the current data. '));
     if (!filtered.length && doc && s.view === 'inst') notice.append(el('span', '', 'No papers from this institution in the current data. '));
     if (!filtered.length && s.view === 'following') notice.append(el('span', '', followCorrupt ? 'Followed authors could not be read from browser storage. ' : following.length ? 'No papers by followed authors in the current data. ' : 'Open an author and press Follow to see their papers here. '));
-    if (!filtered.length && s.view === 'interp' && doc) {
-      notice.append(el('span', '', s.q ? 'No ML interpretability or neurobiology papers match this search. ' : s.subject ? 'No ML interpretability or neurobiology papers for this filter. ' : 'No ML interpretability or neurobiology papers found across Hot, 24h, Week, or New. '));
+    if (!filtered.length && ['interp', 'quant'].includes(s.view) && doc) {
+      if (s.view === 'quant') notice.append(el('span', '', s.q || s.subject ? 'No Quant papers match these filters. ' : 'No Quant papers in the current feeds. '));
+      else notice.append(el('span', '', s.q ? 'No ML interpretability or neurobiology papers match this search. ' : s.subject ? 'No ML interpretability or neurobiology papers for this filter. ' : 'No ML interpretability or neurobiology papers found across Hot, 24h, Week, or New. '));
       if (s.q) notice.append(clearSearchLink(s), sep());
       if (s.subject) notice.append(makeLink('Clear filter', hashFor({ ...s, subject: '', page: 1 })), sep());
       notice.append(makeLink('New', hashFor({ view: 'new', subject: '', page: 1 })), sep());
