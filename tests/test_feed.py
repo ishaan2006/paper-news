@@ -153,7 +153,7 @@ class FeedTests(unittest.TestCase):
             "aliases": {},
             "papers": {
                 "doi:10.1101/2026.12.10.000001": {
-                    "title": "Bad\x00 <Title> & $O(n^2) < \\epsilon$\x7f",
+                    "title": "Bad\x00 360{\\deg} <Title> & $O(n^2) < \\epsilon$\x7f",
                     "authors": "Alice <A>\x07 & Bob\x1f",
                     "subjects": ["biorxiv:bioinformatics"],
                     "version": 1,
@@ -164,7 +164,7 @@ class FeedTests(unittest.TestCase):
                     "bsky": None,
                     "openreview": None,
                     "s2": None,
-                    "abstract": "Abstract\x08 with <script>alert(1)</script> & TeX $a < b$.",
+                    "abstract": "Abstract\x08---with <script>alert(1)</script> & TeX $a < b$.",
                     "source": "biorxiv",
                     "page": "https://www.biorxiv.org/content/10.1101/2026.12.10.000001v1",
                     "pdf": "javascript:alert(1)",
@@ -197,7 +197,7 @@ class FeedTests(unittest.TestCase):
         root = ET.fromstring(raw)
         item = root.find("channel/item")
         self.assertIsNotNone(item)
-        self.assertEqual(item.findtext("title"), "Bad <Title> & $O(n^2) < \\epsilon$")
+        self.assertEqual(item.findtext("title"), "Bad 360° <Title> & $O(n^2) < \\epsilon$")
         self.assertEqual(
             parsedate_to_datetime(item.findtext("pubDate")),
             datetime(2026, 12, 11, 16, 17, 0, tzinfo=timezone.utc),
@@ -207,7 +207,7 @@ class FeedTests(unittest.TestCase):
         self.assertIn("Alice &lt;A&gt; &amp; Bob", desc)
         self.assertIn("bioRxiv · bioRxiv Preprint", desc)
         self.assertIn("+1 Lobste.rs pt", desc)
-        self.assertIn("Abstract with &lt;script&gt;alert(1)&lt;/script&gt; &amp; TeX $a &lt; b$.", desc)
+        self.assertIn("Abstract—with &lt;script&gt;alert(1)&lt;/script&gt; &amp; TeX $a &lt; b$.", desc)
         self.assertIn("https://lobste.rs/s/ab12", desc)
         self.assertNotIn("javascript:", desc)
         self.assertNotIn("http://github.com", desc)

@@ -931,6 +931,11 @@ assert.ok(textOf(hotStats).includes('in 6h · 41 total · +42 HN pts · PDF · a
 
 // Inline TeX titles render as text plus sup/sub elements, never raw markup
 const tex = t => ui.mathText(t).map(n => typeof n === 'string' ? n : `<${n.tagName}>${n.textContent}</${n.tagName}>`).join('');
+assert.strictEqual(tex('360{\\deg}-JEPA'), '360°-JEPA');
+assert.strictEqual(tex('90^{\\circ} and 45\\degree'), '90° and 45°');
+assert.strictEqual(tex('Schr\\"odinger---Erd\\H{o}s \\& {\\alpha}'), 'Schrödinger—Erdős & α');
+assert.strictEqual(tex('\\emph{Test} \\(x^2\\) \\[y_1\\] $$\\beta$$'), 'Test x<sup>2</sup> y<sub>1</sub> β');
+assert.strictEqual(tex('C++ --help {α} \\unknown'), 'C++ --help {α} \\unknown');
 assert.strictEqual(tex('$A^2$-R1: Aesthetics'), 'A<sup>2</sup>-R1: Aesthetics');
 assert.strictEqual(tex('X$^{2}$-Gaussian'), 'X<sup>2</sup>-Gaussian');
 assert.strictEqual(tex('Ly$α$ of the $z=4.7$ quasar'), 'Lyα of the z=4.7 quasar');
@@ -1244,6 +1249,7 @@ assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: '', page: 1 });
 globalThis.location.hash = '#hot+cs.IR+q:retrieval%20ada+p3';
 assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.IR', page: 3, q: 'retrieval ada' });
 assert.strictEqual(ui.hashFor({ view: 'hot', subject: 'cs.IR', page: 2, q: 'c++ graph' }), '#hot+cs.IR+q:c%2B%2B%20graph+p2');
+assert.ok(ui.matchesQuery({ title: '360{\\deg}-JEPA' }, '', '360°'));
 assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, 'ada retrieval'), true);
 assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, '2612.00001 index'), true);
 assert.strictEqual(ui.matchesQuery(docCopy.papers[p1Id], p1Id, 'ada nonexistent'), false);

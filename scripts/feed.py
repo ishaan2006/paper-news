@@ -57,6 +57,11 @@ def _clean_text(value: object) -> str:
     return _ILLEGAL_XML_RE.sub("", value)
 
 
+def _paper_text(value: object) -> str:
+    text = re.sub(r"(?<=\d)\s*\^?(?:\{\\(?:deg|degree|circ)\}|\\(?:deg|degree|circ)\b)", "°", _clean_text(value))
+    return re.sub(r"(?<=\S)---(?=\S)", "—", text)
+
+
 def _xml_text(value: object) -> str:
     return xml_escape(_clean_text(value))
 
@@ -215,10 +220,10 @@ def _item_categories(base_categories: list[str], paper: dict) -> list[str]:
 def _render_description(paper: dict, hot_row: dict | None, new_row: dict | None) -> str:
     paragraphs: list[str] = []
 
-    authors = _clean_text(paper.get("authors"))
+    authors = _paper_text(paper.get("authors"))
     source = paper.get("source")
     source_name = SOURCE_NAMES.get(source, source) if isinstance(source, str) else ""
-    venue = _clean_text(paper.get("venue"))
+    venue = _paper_text(paper.get("venue"))
     source_venue = f"{source_name} · {venue}" if source_name and venue else (venue or source_name)
     meta_parts = [html.escape(part, quote=True) for part in (authors, source_venue) if part]
     if meta_parts:
@@ -237,8 +242,8 @@ def _render_description(paper: dict, hot_row: dict | None, new_row: dict | None)
         paragraphs.append(f"<p>{' · '.join(status_parts)}</p>")
 
     s2 = paper.get("s2")
-    tldr = _clean_text(s2.get("tldr")) if isinstance(s2, dict) else ""
-    abstract = _clean_text(paper.get("abstract"))
+    tldr = _paper_text(s2.get("tldr")) if isinstance(s2, dict) else ""
+    abstract = _paper_text(paper.get("abstract"))
     summary = tldr or abstract
     if summary:
         paragraphs.append(f"<p>{html.escape(summary, quote=True)}</p>")
@@ -300,7 +305,7 @@ def render_rss(
         desc_html = _render_description(paper, entry["hot_row"], entry["new_row"])
 
         lines.append("    <item>")
-        lines.append(f"      <title>{_xml_text(paper.get('title') or paper_id)}</title>")
+        lines.append(f"      <title>{_xml_text(_paper_text(paper.get('title')) or paper_id)}</title>")
         if page is not None:
             lines.append(f"      <link>{_xml_text(page)}</link>")
         lines.append(f'      <guid isPermaLink="false">paper-news:{_xml_text(paper_id)}</guid>')

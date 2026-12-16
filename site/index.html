@@ -227,7 +227,7 @@ footer p{max-width:70ch;margin:6px 0}
   const inSubject = (paper, code) => !code || (FIELD_FILTER_RE.test(code) ? (paper?.fields || []).includes(code.slice(6)) : FOCUS_FILTER_RE.test(code) ? matchFocus(paper)[code.slice(6)] : (paper?.subjects || []).some(x => x === code || SUBJECT_RE.test(code) && x.startsWith(code + '.')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const authorTokens = a => typeof a === 'string' && a ? a.split(',').map(t => t.trim()) : [];
-  const normName = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  const normName = s => prose(String(s || '')).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   const authorIdAt = (p, i) => { const v = p?.people?.ids?.[i]; return typeof v === 'string' && OA_AUTHOR_RE.test(v) ? v : null; };
   function validPeople(x, authors) {
     if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
@@ -259,7 +259,7 @@ footer p{max-width:70ch;margin:6px 0}
     if (view === 'author') {
       const a = aBit ? aBit.slice(2, 202).trim() : '';
       if (!normName(a)) res.view = home;
-      else { res.a = a; const aid = aidBit ? aidBit.slice(4) : ''; if (OA_AUTHOR_RE.test(aid)) res.aid = aid; }
+      else { res.a = prose(a); const aid = aidBit ? aidBit.slice(4) : ''; if (OA_AUTHOR_RE.test(aid)) res.aid = aid; }
     } else if (view === 'inst') {
       const inst = iBit ? iBit.slice(2, 152).trim() : '';
       if (!inst) res.view = home; else res.i = inst;
@@ -440,7 +440,7 @@ footer p{max-width:70ch;margin:6px 0}
 
   function textOr(value, fallback = '') { return typeof value === 'string' && value ? value : fallback; }
 
-  const TEX = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', times: '×', cdot: '·', pm: '±', mp: '∓', sim: '∼', approx: '≈', propto: '∝', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ll: '≪', gg: '≫', to: '→', rightarrow: '→', leftarrow: '←', infty: '∞', ell: 'ℓ', hbar: 'ℏ', partial: '∂', nabla: '∇', star: '⋆', ast: '∗', circ: '∘', prime: '′', odot: '⊙', oplus: '⊕', otimes: '⊗', in: '∈', sqrt: '√', langle: '⟨', rangle: '⟩', dots: '…', ldots: '…', cdots: '⋯' };
+  const TEX = { aa: 'å', AA: 'Å', ss: 'ß', ae: 'æ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', times: '×', cdot: '·', pm: '±', mp: '∓', sim: '∼', approx: '≈', propto: '∝', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ll: '≪', gg: '≫', to: '→', rightarrow: '→', leftarrow: '←', infty: '∞', ell: 'ℓ', hbar: 'ℏ', partial: '∂', nabla: '∇', star: '⋆', ast: '∗', circ: '∘', prime: '′', odot: '⊙', oplus: '⊕', otimes: '⊗', in: '∈', sqrt: '√', langle: '⟨', rangle: '⟩', dots: '…', ldots: '…', cdots: '⋯' };
   // Inline TeX in titles ($A^2$-R1) becomes text with <sup>/<sub>; unknown commands such as \mathrm keep only their argument.
   function mathNodes(m) {
     m = m.replace(/\\[,;:! ]/g, ' ').replace(/\\([A-Za-z]+)(\s*)/g, (_, c, sp) => TEX[c] ?? (/^(log|ln|exp|sin|cos|tan|max|min|sup|inf|lim|det|arg)$/.test(c) ? c + (sp && ' ') : '')).replace(/\\(.)/g, '$1');
@@ -465,8 +465,29 @@ footer p{max-width:70ch;margin:6px 0}
     return out;
   }
   function texNode(m) { const k = globalThis.katex; if (k) try { const n = el('span', 'math'); k.render(m, n, { output: 'mathml', throwOnError: true, strict: 'ignore' }); return [n]; } catch {} return mathNodes(m); }
-  // KaTeX (vendored, MathML output, trust off) renders inline math in titles, TLDRs and author lists; mathNodes is the fallback if it is missing or cannot parse.
-  function mathText(t) { return t.split(/\$([^$]+)\$/).flatMap((part, i) => i % 2 ? texNode(part) : part ? [part] : []); }
+  // Some sources use TeX accents and symbols in prose outside math delimiters.
+  const accents = { "'": '\u0301', '"': '\u0308', '~': '\u0303', '^': '\u0302', '\x60': '\u0300', '.': '\u0307', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', u: '\u0306', r: '\u030a' };
+  function prose(t) {
+    return t.replace(/(?<=\d)\s*(?:\^?\{\\(?:deg|degree|circ)\}|\^?\\(?:deg|degree|circ)\b)/g, '°')
+      .replace(/\\(?:emph|textit|textbf|textrm|text)\{([^{}]*)\}/g, '$1')
+      .replace(/\{(\\['"~^\x60.][a-zA-Z])\}/g, '$1')
+      .replace(/\\(['"~^\x60.])([a-zA-Z])|\\(['"~^\x60.vHckur])\{([a-zA-Z])\}/g,
+        (_, mark, ch, grouped, letter) => ((ch || letter) + accents[mark || grouped]).normalize('NFC'))
+      .replace(/\{\\([a-zA-Z]+)\}|\\([a-zA-Z]+)\b/g, (raw, group, bare) =>
+        Object.hasOwn(TEX, group || bare) ? TEX[group || bare] : raw)
+      .replace(/\\([&%#_])/g, '$1').replace(/(?<=\S)---(?=\S)/g, '—').replace(/(?<=[\p{L}\d])--(?=\p{L}|\d)/gu, '–');
+  }
+
+  const INLINE_MATH = /(\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\])/s;
+  function mathText(t) {
+    const parts = t.split(INLINE_MATH);
+    return parts.flatMap((part, i) => {
+      if (!(i % 2)) return part ? [prose(part)] : [];
+      const width = part.startsWith('$') && !part.startsWith('$$') ? 1 : 2;
+      return texNode(part.slice(width, -width));
+    });
+  }
+
 
   function makeLink(label, url) { const a = el('a', '', label); a.href = url; return a; }
   function pageUrl(p, id) { return safeHttps(p.page) ? p.page : /^\d{4}\.\d{4,5}$/.test(id) ? `https://arxiv.org/abs/${encodeURIComponent(id)}` : null; }
@@ -481,15 +502,16 @@ footer p{max-width:70ch;margin:6px 0}
     const terms = (query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return true;
     if (!p) return false;
-    const hay = [id, p.title, p.authors, ...(p.subjects || []), ...(p.fields || []), ...(p.people?.institutions || []), p.venue, p.s2?.tldr, p.abstract].filter(Boolean).join(' ').toLowerCase();
-    return terms.every(t => hay.includes(t));
+    const hay = [id, p.title, p.authors, ...(p.subjects || []), ...(p.fields || []), ...(p.people?.institutions || []), p.venue, p.s2?.tldr, p.abstract].filter(Boolean).join(' ');
+    const displayed = prose(hay).toLowerCase(), raw = hay.toLowerCase();
+    return terms.every(t => raw.includes(t) || displayed.includes(t));
   }
 
   function bibEscape(s) {
     const str = String(s || '').replace(/\s+/g, ' ').trim();
-    return str.split(/(\$[^$]+\$)/).map((part, i) => {
+    return str.split(INLINE_MATH).map((part, i) => {
       if (i % 2) return part.replace(/([&%#])/g, '\\$1');
-      return part.replace(/\\/g, '\\textbackslash{}').replace(/([{}&%#_])/g, '\\$1');
+      return prose(part).replace(/\\/g, '\\textbackslash{}').replace(/([{}&%#_])/g, '\\$1');
     }).join('');
   }
 
@@ -543,7 +565,7 @@ footer p{max-width:70ch;margin:6px 0}
     return items.map(item => {
       const id = canonical(item.id || '');
       const url = pageUrl(item, id) || pdfUrl(item, id) || (id.startsWith('doi:') ? `https://doi.org/${id.slice(4)}` : '');
-      const title = String(item.title || id || 'Untitled').replace(/\s+/g, ' ').trim();
+      const title = (item.title || id || 'Untitled').split(INLINE_MATH).map((part, i) => i % 2 ? part : prose(part)).join('').replace(/\s+/g, ' ').trim();
       return url ? `- [${title}](${url})` : `- ${title}`;
     }).join('\n');
   }
@@ -688,7 +710,7 @@ footer p{max-width:70ch;margin:6px 0}
     label.append(...mathText(p.title));
     if (page) title.append(label);
     main.append(title);
-    let source = el('p', 'paper-meta', `${sourceName(p, id)}${p.venue ? ` · ${p.venue}` : ''}`);
+    let source = el('p', 'paper-meta', `${sourceName(p, id)}${p.venue ? ` · ${prose(p.venue)}` : ''}`);
     if (p.retracted === true || local?.retracted === true) source.append(el('span', 'retracted', 'Retracted'));
     main.append(source);
     const authors = textOr(p.authors);
@@ -918,7 +940,7 @@ footer p{max-width:70ch;margin:6px 0}
     box.classList.toggle('hidden', !['author', 'following'].includes(s.view) || !doc && s.view === 'author');
     const line = (...parts) => { const p = el('p'); parts.filter(Boolean).forEach((x, i) => { if (i) p.append(sep()); p.append(x); }); box.append(p); };
     if ((s.view === 'author' || s.view === 'following') && followUnsaved) line(el('span', '', 'Follows could not be saved in this browser and will be lost on reload.'));
-    const authorLink = (name, aid) => makeLink(name, hashFor({ view: 'author', subject: '', page: 1, a: name, ...(aid ? { aid } : {}) }));
+    const authorLink = (name, aid) => makeLink(prose(name), hashFor({ view: 'author', subject: '', page: 1, a: name, ...(aid ? { aid } : {}) }));
     if (s.view === 'following') {
       if (!following.length) return;
       const p = el('p', '', 'Following: ');
