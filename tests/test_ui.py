@@ -627,8 +627,6 @@ for (const viewHash of ['#hot', '#24h', '#new']) {
 
     def test_cs_and_tech_filter_row_and_subject_matching(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
-        self.assertIn(".filter-row{", html)
-        self.assertIn(".subjects a{min-height:36px;display:inline-flex;align-items:center}", html)
         self.assertIn(".subjects select{min-height:44px", html)
 
         node = shutil.which("node")
@@ -763,10 +761,12 @@ assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.LG', page: 1 
 globalThis.location.hash = '#hot+cs.CR';
 assert.deepStrictEqual(ui.parseHash(), { view: 'hot', subject: 'cs.CR', page: 1 });
 
-// renderSubjects produces 4 .filter-row rows with proper labels, links, select, and active states
+// Category groups retain existing filter codes and select the current hash.
 const subjectsNav = elements.get('#subjects');
 for (const [hash, expectedActiveLabel] of [
-  ['#hot', 'All'],
+  ['#hot', 'All categories'],
+  ['#hot+field%3Aphysics', 'Physics'],
+  ['#hot+q-fin.TR', 'q-fin.TR'],
   ['#hot+cs', 'CS'],
   ['#hot+cs.LG', 'ML'],
   ['#hot+cs.CR', 'Cyber'],
@@ -775,66 +775,14 @@ for (const [hash, expectedActiveLabel] of [
 ]) {
   globalThis.location.hash = hash;
   ui.renderSubjects(ui.active());
-  assert.strictEqual(subjectsNav.children.length, 4);
-  assert.ok(subjectsNav.children.every(r => r.className === 'filter-row'));
-
-  const [fieldsRow, csRow, focusRow, moreRow] = subjectsNav.children;
-  assert.strictEqual(fieldsRow.children[0].textContent, 'Fields:');
-  const fieldsOptions = fieldsRow.children[1];
-  assert.deepStrictEqual(
-    fieldsOptions.children.map(a => a.textContent),
-    ['All', ...ui.FIELDS.map(f => f[0])]
-  );
-
-  assert.strictEqual(csRow.children[0].textContent, 'CS & Tech:');
-  const csOptions = csRow.children[1];
-  assert.deepStrictEqual(
-    csOptions.children.map(a => [a.textContent, a.href]),
-    [
-      ['CS', '#hot+cs'],
-      ['AI', '#hot+cs.AI'],
-      ['ML', '#hot+cs.LG'],
-      ['Cyber', '#hot+cs.CR'],
-      ['NLP', '#hot+cs.CL'],
-      ['Vision', '#hot+cs.CV'],
-      ['Robotics', '#hot+cs.RO'],
-      ['Software', '#hot+cs.SE'],
-      ['Systems', '#hot+cs.DC'],
-      ['Agents', '#hot+cs.MA'],
-      ['Graphics', '#hot+cs.GR'],
-    ]
-  );
-
-  assert.strictEqual(focusRow.children[0].textContent, 'Focus:');
-  const focusOptions = focusRow.children[1];
-  assert.deepStrictEqual(
-    focusOptions.children.map(a => [a.textContent, a.href]),
-    [
-      ['ML Interp', '#hot+focus%3Ainterp'],
-      ['Neurobio', '#hot+focus%3Aneuro'],
-    ]
-  );
-
-  assert.strictEqual(moreRow.children[0].textContent, 'More:');
-  const moreOptions = moreRow.children[1];
-  assert.deepStrictEqual(
-    moreOptions.children.slice(0, 5).map(a => a.textContent),
-    ['Math', 'Stats', 'Quantum', 'Astro', 'Bio']
-  );
-  const selectLabel = moreOptions.children[5];
-  assert.strictEqual(selectLabel.tagName, 'label');
-  assert.ok(selectLabel.children.some(c => c.tagName === 'select' && c.getAttribute('aria-label') === 'More subjects'));
-
-  const allLinks = [...fieldsOptions.children, ...csOptions.children, ...focusOptions.children, ...moreOptions.children].filter(c => c.tagName === 'a');
-  const activeLinks = allLinks.filter(a => a.classList.contains('active'));
-  assert.strictEqual(activeLinks.length, 1);
-  assert.strictEqual(activeLinks[0].textContent, expectedActiveLabel);
-  assert.strictEqual(activeLinks[0].getAttribute('aria-current'), 'page');
-  for (const link of allLinks) {
-    if (link !== activeLinks[0]) {
-      assert.strictEqual(link.getAttribute('aria-current'), null);
-    }
-  }
+  const picker = subjectsNav.children[0];
+  assert.strictEqual(picker.tagName, 'select');
+  assert.strictEqual(picker.getAttribute('aria-label'), 'Filter by category');
+  const [all, ...groups] = picker.children;
+  assert.deepStrictEqual(groups.slice(0, 4).map(g => g.label), ['Fields', 'CS & Tech', 'Focus', 'Subjects']);
+  const options = [all, ...groups.flatMap(g => g.children)];
+  assert.strictEqual(new Set(options.map(o => o.value)).size, options.length);
+  assert.deepStrictEqual(options.filter(o => o.selected).map(o => o.textContent), [expectedActiveLabel]);
 }
 """
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1632,7 +1580,8 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', 'Week', 'Month', '3 Months', '6 Months', 'Year', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', '', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
+assert.deepStrictEqual(viewsNav.children[1].children.slice(1).map(o => o.value), ['week', 'month', '3month', '6month', 'year']);
 globalThis.location.hash = '#month';
 assert.strictEqual(ui.parseHash().view, 'month');
 ui.setDoc(doc);
@@ -1741,7 +1690,7 @@ assert.ok(noticeLinks.includes('New') && noticeLinks.includes('Hot'), `Expected 
         self.assertIn("color:#fff", base_active)
 
         views_mobile = rule_body(mobile_css, ".views")
-        self.assertIn("overflow-x:auto", views_mobile)
-        self.assertIn("flex-basis:100%", views_mobile)
+        self.assertIn("display:contents", views_mobile)
+        self.assertIn("flex-basis:100%", rule_body(mobile_css, ".headrow::after"))
 
         subjects_mobile = rule_body(mobile_css, ".subjects")
