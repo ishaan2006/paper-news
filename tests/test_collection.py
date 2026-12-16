@@ -123,6 +123,16 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(update._openalex_metrics(papers, get, doc, {B}, NOW), [A])
             self.assertFalse(papers[B]["retracted"])
 
+    def test_malformed_social_ids_do_not_block_refresh(self):
+        def contaminated(get, now):
+            rows = original(get, now)
+            rows["2613.12345"] = rows["doi:10.1234/test…"] = [None]
+            return rows
+        original = sources.fetch_hn
+        with patch.object(sources, "fetch_hn", contaminated):
+            doc = update.build(now=NOW, previous=None, get=fake_get, post=fake_post)
+        self.assertEqual(doc["history"]["hn"], EXPECTED["history"]["hn"])
+
     def test_daily_history_survives_round_trip_and_provider_outage(self):
         old = copy.deepcopy(EXPECTED)
         later = NOW + timedelta(hours=1)

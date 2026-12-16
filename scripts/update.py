@@ -16,7 +16,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from scripts import arxiv, europe_pmc_pilot, feed, paper_ids, preprints, ranking, sources, tex
-from scripts.validation import validate, validate_pair, validate_public, validate_state
+from scripts.validation import valid_paper_id, validate, validate_pair, validate_public, validate_state
 
 LOG = logging.getLogger(__name__)
 HOT_HOURS = 6
@@ -974,7 +974,10 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     for source, fetch in (("hn", sources.fetch_hn), ("lobsters", sources.fetch_lobsters),
                           ("bsky", sources.fetch_bsky)):
         try:
-            stories[source] = fetch(get, now)
+            fetched = fetch(get, now)
+            stories[source] = {key: rows for key, rows in fetched.items() if valid_paper_id(key)}
+            if len(fetched) != len(stories[source]):
+                LOG.warning("Skipped %d invalid %s paper IDs", len(fetched) - len(stories[source]), source)
         except (OSError, ValueError) as exc:
             LOG.warning("optional %s lookup failed: %s", source, exc)
             stories[source] = None

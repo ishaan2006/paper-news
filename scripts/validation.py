@@ -51,14 +51,14 @@ def _day(value, where, nullable=False):
         raise ValueError(f"{where} is impossible") from exc
 
 
+def valid_paper_id(value):
+    return isinstance(value, str) and bool(_ID.fullmatch(value) or
+                                           (_DOI.fullmatch(value) and value == value.lower()))
+
+
 def _id(value, where):
-    if not isinstance(value, str):
+    if not valid_paper_id(value):
         _fail(f"{where} must be a canonical paper ID")
-    if _ID.fullmatch(value):
-        return
-    if _DOI.fullmatch(value) and value == value.lower():
-        return
-    _fail(f"{where} must be a canonical paper ID")
 
 
 def _subject_ok(subject, source):
