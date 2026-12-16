@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 0 * * *"
+    - cron: "17 1-23 * * *"
   workflow_dispatch:
 
 permissions:
@@ -45,8 +46,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: .history/candidates.json
+          key: candidates-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: candidates-v1-
       - name: Build and validate
         env:
+          PN_PREVIOUS_CANDIDATES: .history/candidates.json
           PUBLIC_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           PUBLISH: ${{ vars.PAPER_NEWS_PUBLISH }}
           # optional; empty until the repository secret exists, then sent as x-api-key
@@ -59,12 +67,35 @@ jobs:
           # first deploy may fall on a quiet arXiv weekend; later runs read the previous public data
           python3 -m scripts.update --out site/data.json --state-out site/state.json --allow-quiet-start "${args[@]}"
           python3 -m scripts.update --check site/data.json --state site/state.json
+      - name: Build experimental discovery index
+        run: |
+          python3 -m scripts.discovery site/data.json
+          python3 -m scripts.benchmark site/data.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect optional research links
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python3 -m scripts.graph site/data.json
+      - name: Archive observations outside Pages
+        run: |
+          python3 -m scripts.archive site/data.json observations
+          mkdir -p .history
+          mv site/candidates.json .history/
+          rm -f site/pilots.json
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'schedule' || startsWith(github.event.schedule, '17 0 ')
+        with:
+          name: observations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: observations
+          retention-days: 35
       - uses: actions/configure-pages@v6
         if: vars.PAPER_NEWS_PUBLISH == 'true'
       - uses: actions/upload-pages-artifact@v5
         if: vars.PAPER_NEWS_PUBLISH == 'true'
         with:
           path: site
+          name: pages-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/deploy-pages@v5
+        with:
+          artifact_name: pages-${{ github.run_id }}-${{ github.run_attempt }}
         id: deploy
         if: vars.PAPER_NEWS_PUBLISH == 'true'

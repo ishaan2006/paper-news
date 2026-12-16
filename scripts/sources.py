@@ -300,6 +300,16 @@ def safe_code(value):
     return value
 
 
+def abstract_code(text):
+    """Accept a single unambiguous repository linked from the abstract."""
+    if not isinstance(text, str):
+        return None
+    links = {safe_code(url.rstrip(".,;:")) for url in re.findall(
+        r"""(?<![\w/])https://github\.com/[^\s<>{}\[\]()"']+""", text)}
+    links.discard(None)
+    return links.pop() if len(links) == 1 else None
+
+
 def fetch_codes(get):
     rows = _fetch_json(get, CODE_URL, LIMITS["code"])
     if not isinstance(rows, list) or not rows: raise ValueError("code table must be a nonempty array")
@@ -340,7 +350,8 @@ def _arxiv_url_key(url):
 
 
 _ATTENTION_DOMAINS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "doi.org", "nature.com", "science.org",
-                     "pnas.org", "cell.com")
+                     "pnas.org", "cell.com", "ssrn.com", "journals.plos.org", "link.springer.com",
+                      "onlinelibrary.wiley.com")
 
 
 def _domain_url(url):
@@ -389,8 +400,8 @@ def fetch_hn(get, now):
             host = _host(url_value) if isinstance(url_value, str) else ""
             actual_domain = next((d for d in _ATTENTION_DOMAINS if _domain_matches(host, d)), None)
             if not actual_domain: continue
-            resolved[actual_domain] += 1
             if story in seen: continue
+            resolved[actual_domain] += 1
             seen.add(story)
             entry = {"id": story, "points": numbers[0], "comments": numbers[1], "created": numbers[2]}
             if server: entry["server"] = server
@@ -410,6 +421,8 @@ def _bsky_links(post):
     """Every link a post carries: rich-text facets, link cards and quote-with-media cards."""
     record = post.get("record") if isinstance(post.get("record"), dict) else {}
     links = []
+    if isinstance(record.get("text"), str):
+        links.extend(url.rstrip(".,;:") for url in re.findall(r"https://[^\s<>]+", record["text"]))
     for facet in record.get("facets") or []:
         for feature in (facet.get("features") or []) if isinstance(facet, dict) else []:
             if isinstance(feature, dict):
@@ -426,21 +439,30 @@ def fetch_bsky(get, now):
     """Bluesky posts linking to supported paper hosts, grouped by canonical paper."""
     import base64, hashlib
     posts, succeeded = {}, 0
+    can_page = True
     resolved = {domain: 0 for domain in _ATTENTION_DOMAINS}
     for domain in _ATTENTION_DOMAINS:
         for sort in ("latest", "top"):
-            url = BSKY_URL + "?" + urllib.parse.urlencode(
-                {"q": "domain:" + domain, "sort": sort, "limit": 100})
-            try:
-                data = _fetch_json(get, url, LIMITS["daily"])
-                rows = data.get("posts") if isinstance(data, dict) else None
-                if not isinstance(rows, list): raise ValueError("Bluesky response must contain a posts array")
-                succeeded += 1
-            except (OSError, ValueError) as exc:
-                LOG.warning("Bluesky domain query failed domain=%s sort=%s error=%s", domain, sort, exc)
-                continue
-            for post in rows:
-                if isinstance(post, dict) and isinstance(post.get("uri"), str): posts.setdefault(post["uri"], post)
+            params = {"q": "domain:" + domain, "sort": sort, "limit": 100}
+            for _ in range(3 if can_page and sort == "latest" else 1):
+                try:
+                    data = _fetch_json(get, BSKY_URL + "?" + urllib.parse.urlencode(params), LIMITS["daily"])
+                    rows = data.get("posts") if isinstance(data, dict) else None
+                    if not isinstance(rows, list):
+                        raise ValueError("Bluesky response must contain a posts array")
+                    succeeded += 1
+                except (OSError, ValueError) as exc:
+                    if "cursor" in params:
+                        can_page = False
+                    LOG.warning("Bluesky domain query failed domain=%s sort=%s error=%s", domain, sort, exc)
+                    break
+                for post in rows:
+                    if isinstance(post, dict) and isinstance(post.get("uri"), str):
+                        posts.setdefault(post["uri"], post)
+                cursor = data.get("cursor")
+                if not rows or not isinstance(cursor, str) or not cursor or cursor == params.get("cursor"):
+                    break
+                params["cursor"] = cursor
     if not succeeded: raise OSError("all Bluesky domain queries failed")
     papers = {}
     for uri, post in posts.items():
@@ -460,16 +482,19 @@ def fetch_bsky(get, now):
         if (created.tzinfo is None or indexed.tzinfo is None or created > indexed
                 or created > now + timedelta(minutes=5) or indexed > now + timedelta(minutes=5)):
             continue
-        links = [_domain_url(link) for link in _bsky_links(post)]
-        keys = {key for key, _server in links if key}
-        for link in _bsky_links(post):
-            host = _host(link) if isinstance(link, str) else ""
+        links = []
+        for link in dict.fromkeys(link for link in _bsky_links(post) if isinstance(link, str)):
+            key, server = _domain_url(link)
+            if not key:
+                continue
+            links.append((key, server))
+            host = _host(link)
             domain = next((d for d in _ATTENTION_DOMAINS if _domain_matches(host, d)), None)
             if domain: resolved[domain] += 1
         digest = base64.b32encode(hashlib.sha256(uri.encode()).digest()).decode().lower()[:12]
         entry = {"id": digest, "post": f"{parts[0]}/{parts[2]}", "engagement": sum(counts),
                  "created": int(created.timestamp())}
-        for key in keys:
+        for key in {candidate for candidate, _ in links}:
             server = next((server for candidate, server in links if candidate == key and server), None)
             item = dict(entry)
             if server: item["server"] = server
@@ -559,19 +584,23 @@ def fetch_s2(post_json, ids, *, evidence=None):
     rows = _json(body)
     if not isinstance(rows, list) or len(rows) != len(ids):
         raise ValueError("Semantic Scholar batch must return one entry per ID")
-    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    count = lambda v: v if type(v) is int and 0 <= v <= 2**53 - 1 else None
     result = {}
     for key, row in zip(ids, rows):
-        if not isinstance(row, dict):
+        if row is None:
             result[key] = None
+            continue
+        if not isinstance(row, dict):
             continue
         external_ids = row.get("externalIds") if isinstance(row.get("externalIds"), dict) else {}
         if key.startswith("doi:"):
             returned = external_ids.get("DOI")
             if not isinstance(returned, str) or doi_key(returned) != key:
-                raise ValueError("Semantic Scholar did not verify the requested DOI")
-        elif external_ids.get("ArXiv") not in (None, key):
-            raise ValueError("Semantic Scholar returned a different paper")
+                LOG.warning("Ignoring unverified Semantic Scholar DOI match")
+                continue
+        elif external_ids.get("ArXiv") != key:
+            LOG.warning("Ignoring mismatched Semantic Scholar arXiv match")
+            continue
         url = row.get("url") if isinstance(row.get("url"), str) and _S2_URL.fullmatch(row["url"]) else None
         tldr = (row.get("tldr") or {}).get("text") if isinstance(row.get("tldr"), dict) else None
         tldr = " ".join(tldr.split())[:600] if isinstance(tldr, str) and tldr.strip() else None
@@ -599,25 +628,39 @@ def fetch_crossref(get, key, now):
     return _crossref_paper(message, key, now)
 
 
-def fetch_ssrn_preprints(get, now):
-    """Sample recent SSRN registrations. Crossref often gives only a posting year."""
+def fetch_ssrn_preprints(get, now, *, evidence=None):
+    """Page through two UTC days of registrations. Posting dates often have only a year."""
     from scripts.paper_ids import doi_key
     today = now.astimezone(timezone.utc).date()
-    start = today - timedelta(days=6)
+    start = today - timedelta(days=1)
     url = ("https://api.crossref.org/works?filter=prefix:10.2139,type:posted-content,"
-           f"from-created-date:{start},until-created-date:{today}&sort=created&order=desc&rows=100")
-    data = _fetch_json(get, url, LIMITS["daily"])
-    message = data.get("message") if isinstance(data, dict) else None
-    if not isinstance(message, dict) or not isinstance(message.get("items"), list):
-        raise ValueError("invalid Crossref SSRN results")
+           f"from-created-date:{start},until-created-date:{today}&sort=created&order=desc&rows=500&cursor=")
+    rows, cursor = [], "*"
+    for _ in range(6):
+        data = _fetch_json(get, url + urllib.parse.quote(cursor, safe=""), LIMITS["daily"])
+        message = data.get("message") if isinstance(data, dict) else None
+        if not isinstance(message, dict) or not isinstance(message.get("items"), list):
+            raise ValueError("invalid Crossref SSRN results")
+        page = message["items"]
+        rows.extend(page)
+        total = message.get("total-results", len(rows))
+        if type(total) is not int or total < 0:
+            raise ValueError("invalid SSRN total")
+        if len(rows) >= total:
+            break
+        cursor = message.get("next-cursor")
+        if not page or not isinstance(cursor, str) or not cursor:
+            raise ValueError("incomplete SSRN results")
+    else:
+        raise ValueError("SSRN page limit reached")
     dates, papers = {}, {}
-    for row in message["items"]:
+    for row in rows:
         if not isinstance(row, dict):
             continue
         key = doi_key(row.get("DOI"))
         if not key or not re.fullmatch(r"doi:10\.2139/ssrn\.[0-9]+", key):
             continue
-        paper, _ = _crossref_paper(row, key, now)
+        paper, links = _crossref_paper(row, key, now)
         if not paper or paper["source"] != "ssrn":
             continue
         try:
@@ -627,6 +670,8 @@ def fetch_ssrn_preprints(get, now):
         if start <= day <= today:
             dates[key] = day.isoformat()
             papers[key] = paper
+            if evidence is not None:
+                evidence.extend(pair for pair in links if pair[0] == key)
     return max(dates.values(), default=None), dict.fromkeys(dates, "new"), dates, papers
 
 
@@ -680,7 +725,7 @@ def _crossref_paper(message, key, now):
     venue = " ".join(container[0].split())[:200] if isinstance(container, list) and container and isinstance(container[0], str) else None
     stamp = now.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
     metadata = {"title": title, "authors": ", ".join(names), "subjects": sorted(set(subjects)),
-                "version": None, "submitted_at": submitted, "checked_at": stamp, "code": None,
+                "version": None, "submitted_at": submitted, "checked_at": stamp, "code": abstract_code(message.get("abstract")),
                 "source": "crossref", "page": page, "pdf": pdf,
                 "fields": paper_fields(subjects), "venue": venue}
     if is_preprint and re.fullmatch(r"10\.2139/ssrn\.[0-9]+", doi):
@@ -879,7 +924,7 @@ def fetch_osf_preprints(get, now):
                 "version": None,
                 "submitted_at": submitted_at,
                 "checked_at": stamp,
-                "code": None,
+                "code": abstract_code(attrs.get("description")),
                 "source": "osf",
                 "page": page,
                 "pdf": pdf,
@@ -1104,8 +1149,22 @@ def match_people(authors, authorships):
     return {"ids": ids, "orcid": orcids, "institutions": institutions}
 
 
+def _indexed_abstract(index):
+    if not isinstance(index, dict):
+        return None
+    words = {}
+    for word, positions in index.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            return None
+        for pos in positions:
+            if type(pos) is not int or pos < 0 or pos in words:
+                return None
+            words[pos] = word
+    return " ".join(words[pos] for pos in sorted(words))
+
+
 def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
-    """Fetch OpenAlex subjects and retraction status in batches of 50 for DOI or arXiv keys."""
+    """Fetch OpenAlex fields and optional metrics in batches of 50 for DOI or arXiv keys."""
     from scripts.paper_ids import doi_key
     requested = []
     seen = set()
@@ -1125,7 +1184,7 @@ def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
             requested.append((key, doi_url))
     if not requested:
         return {}
-    select = "doi,primary_topic,is_retracted" if include_retracted else "doi,primary_topic"
+    select = "doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index" if include_retracted else "doi,primary_topic"
     if people:
         select += ",authorships"
     result = {}
@@ -1151,6 +1210,15 @@ def fetch_openalex_works(get, keys, *, include_retracted=True, people=False):
                 "subjects": _openalex_subjects(row.get("primary_topic")),
                 "retracted": row.get("is_retracted") is True,
             }
+            if include_retracted and (abstract := _indexed_abstract(row.get("abstract_inverted_index"))):
+                from scripts.paper_ids import abstract_snippet
+                result[key]["abstract"] = abstract_snippet(abstract)
+                result[key]["code"] = abstract_code(abstract)
+            count = row.get("cited_by_count")
+            if include_retracted and type(count) is int and 0 <= count <= 2**53 - 1:
+                result[key]["citations"] = count
+            if include_retracted and type(row.get("is_retracted")) is not bool:
+                result[key].pop("retracted")
             if people:
                 result[key]["authorships"] = row["authorships"] if isinstance(row.get("authorships"), list) else []
     return result
@@ -1236,7 +1304,7 @@ def fetch_openalex_fallback(get, keys, now):
                 "submitted_at": submitted,
                 "checked_at": stamp,
                 "code": None,
-                "source": "crossref",
+                "source": "ssrn" if re.fullmatch(r"10\.2139/ssrn\.[0-9]+", doi) else "crossref",
                 "page": "https://doi.org/" + urllib.parse.quote(doi, safe="/():;._-')"),
                 "pdf": pdf,
                 "fields": paper_fields(subjects),

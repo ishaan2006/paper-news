@@ -959,6 +959,14 @@ const newLi = ui.paperRow(arxivId, { id: arxivId, date: '2026-12-11', kind: 'new
 const newStats = newLi.children[1].children.find(c => c.className === 'paper-stats');
 assert.ok(textOf(newStats).includes('Announced 11 Dec 2026 · PDF · arXiv'), `Unexpected new stats: ${textOf(newStats)}`);
 
+const savedS2 = fixture.papers[arxivId].s2;
+fixture.papers[arxivId].s2 = null;
+fixture.papers[arxivId].openalex_citations = 0;
+const oaLi = ui.paperRow(arxivId, hotRow, 'rank', 1, { view: 'hot', subject: '', page: 1 });
+assert.ok(textOf(oaLi).includes('OpenAlex · 0 citations'));
+fixture.papers[arxivId].s2 = savedS2;
+delete fixture.papers[arxivId].openalex_citations;
+
 // New-view header: concise dates, problems flagged, details in the tooltip
 const [stampShort, stampFull] = ui.feedStamp({
   cs: { status: 'ok', date: '2026-12-12' },
@@ -1413,7 +1421,7 @@ assert.strictEqual(searchInput.blurred, true);
         html = INDEX_HTML.read_text(encoding="utf-8")
         script = _extract_script(html)
         hook = (
-            "globalThis.__ui = { VIEWS, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
+            "globalThis.__ui = { VIEWS, diversify, trackMatch, FOCUS_TOPICS, matchFocus, inSubject, parseHash, hashFor, "
             "activeViews, render, active, setDoc: d => { doc = d; }, setSaved: s => { saved = s; } };"
         )
         idx = script.rfind("})();")
@@ -1522,7 +1530,17 @@ const findAll = (n, pred, out = []) => {
 const textOf = node => !node ? '' : (node.children && node.children.length) ? node.children.map(textOf).join('') : (node.textContent || '');
 
 // 1. VIEWS, nav tab (including hot_hours === 24), and hash parsing
-assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following']);
+assert.deepStrictEqual(ui.VIEWS, ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'discover', 'new', 'quant', 'interp', 'saved', 'following']);
+globalThis.location.hash = '#discover+track:methods+month+p2';
+assert.deepStrictEqual(ui.parseHash(), {view:'discover',subject:'',page:2,track:'methods',period:'month'});
+assert.strictEqual(ui.hashFor(ui.parseHash()),location.hash);
+assert.ok(ui.trackMatch({title:'Order book dynamics'},'systems'));
+assert.ok(!ui.trackMatch({title:'Quantum computers'},'finance'));
+const mix = Array.from({length:21},(_,i)=>({id:String(i),row:{field:i<15?'econ':'bio',final:1-i/22,low:i===19}}));
+const choices=ui.diversify(mix);
+assert.strictEqual(choices[4].id,'19');
+assert.strictEqual(new Set(choices.map(x=>x.id)).size,21);
+assert.ok(choices.slice(0,10).filter(x=>x.row.field==='econ').length<=6);
 globalThis.location.hash = '#interp+focus%3Aneuro+q:sae+p2';
 assert.deepStrictEqual(ui.parseHash(), { view: 'interp', subject: 'focus:neuro', page: 2, q: 'sae' });
 assert.strictEqual(ui.hashFor({ view: 'interp', subject: 'focus:interp', page: 1 }), '#interp+focus%3Ainterp');
@@ -1598,7 +1616,7 @@ const doc24 = JSON.parse(JSON.stringify(doc));
 doc24.hot_hours = 24;
 ui.setDoc(doc24);
 ui.activeViews({ view: 'interp', subject: '', page: 1 });
-assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', '', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
+assert.deepStrictEqual(viewsNav.children.map(a => a.textContent), ['24h', '', 'Discover', 'New', 'Quant', 'Interp & Neuro', 'Saved (0)', 'Following (0)']);
 assert.deepStrictEqual(viewsNav.children[1].children.slice(1).map(o => o.value), ['week', 'month', '3month', '6month', 'year']);
 globalThis.location.hash = '#month';
 assert.strictEqual(ui.parseHash().view, 'month');

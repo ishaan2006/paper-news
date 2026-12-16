@@ -502,7 +502,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(same_day["papers"]["2612.00001"]["openreview"], first["papers"]["2612.00001"]["openreview"])
         next_day = _build(first, counting, NOW + dt.timedelta(hours=10))
-        self.assertEqual(len(calls), 4)  # "Beyond CS" is too short to match safely and is never sent
+        self.assertEqual(len(calls), 5)  # "Beyond CS" is too short to match safely and is never sent
         self.assertEqual(next_day["papers"]["2612.00001"]["openreview"]["checked"], "2026-12-12")
         from scripts import update
         with patch.object(update, "OPENREVIEW_LOOKUPS", 1):
@@ -756,17 +756,17 @@ class UpdateIntegrationTests(unittest.TestCase):
             hot_rows_mismatched = {row["id"]: row for row in live_mismatched["views"]["hot"]["rows"]}
             self.assertNotIn("hn", hot_rows_mismatched["2612.00001"]["gains"])
 
-    def test_story_history_keeps_full_26h_and_4h_buckets_to_170h(self):
+    def test_story_history_keeps_full_26h_and_4h_buckets_to_178h(self):
         from scripts.update import _story_history
         readings = [
             {"at": (NOW - dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ"), "points": {"1": h}}
-            for h in range(175, 0, -1)
+            for h in range(185, 0, -1)
         ]
         old = {"history": {"hn": readings}}
         kept = _story_history(old, "hn", NOW)
         ages = [int((NOW - dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00"))).total_seconds() // 3600) for r in kept]
         self.assertTrue(all(h in ages for h in range(1, 27)))
-        self.assertTrue(all(a <= 170 for a in ages))
+        self.assertTrue(all(a <= 178 for a in ages))
         older_buckets = [
             int(dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp()) // (4 * 3600)
             for r in kept

@@ -281,7 +281,7 @@ class OptionalSourceTests(unittest.TestCase):
         def get(url):
             seen.append(url)
             qs = parse_qs(urlsplit(url).query)
-            self.assertEqual(qs["select"], ["doi,primary_topic,is_retracted"])
+            self.assertEqual(qs["select"], ["doi,primary_topic,is_retracted,cited_by_count,abstract_inverted_index"])
             filter_value = qs["filter"][0]
             self.assertIn("doi:https://doi.org/10.1038/s41586-026-00001-0", filter_value)
             self.assertIn("https://doi.org/10.48550/arXiv.2612.00001", filter_value)

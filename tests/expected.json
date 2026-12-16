@@ -226,8 +226,18 @@
       "retracted": false,
       "hn": null,
       "bsky": null,
-      "openreview": null,
-      "s2": null
+      "openreview": {
+        "checked": "2026-12-11",
+        "forum": null,
+        "venue": null
+      },
+      "s2": {
+        "checked": "2026-12-11",
+        "url": null,
+        "citations": null,
+        "influential": null,
+        "tldr": null
+      }
     },
     "2612.00008": {
       "title": "Beyond CS",

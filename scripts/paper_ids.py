@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 _DOI = re.compile(r"10\.[0-9]{4,9}/[^\s\x00-\x20<>\"{}|\\^`]+\Z", re.I)
 _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.([0-9]{4}\.[0-9]{4,5})(?:v[1-9][0-9]*)?\Z", re.I)
@@ -51,8 +51,30 @@ def paper_key(url):
         path = unquote(u.path)
     except (ValueError, UnicodeError):
         return None
-    if u.query or u.fragment:
+    try:
+        query = [(k.lower(), v) for k, v in parse_qsl(u.query, keep_blank_values=True, max_num_fields=24)
+                 if not k.lower().startswith('utm_') and k.lower() not in ('fbclid', 'gclid')]
+    except ValueError:
         return None
+    if host in {"ssrn.com", "www.ssrn.com", "papers.ssrn.com"}:
+        routes = {"/abstract": "abstract", "/sol3/papers.cfm": "abstract_id",
+                  "/sol3/delivery.cfm": "abstractid"}
+        if len(query) == 1 and query[0][0] == routes.get(path.lower().rstrip("/")):
+            number = query[0][1]
+        elif not query and (m := re.fullmatch(r"/abstract=([0-9]+)/?", path, re.I)):
+            number = m[1]
+        else:
+            return None
+        return "doi:10.2139/ssrn." + number if re.fullmatch(r"[1-9][0-9]{0,11}", number) else None
+    if host == "journals.plos.org" and re.fullmatch(r"/[a-z]+/article", path):
+        if len(query) == 1 and query[0][0] == "id" and query[0][1].startswith("10.1371/"):
+            return doi_key(query[0][1])
+    if query:
+        return None
+    if host in {"nature.com", "www.nature.com"}:
+        match = re.fullmatch(r"/articles/(s[0-9]{5}-[0-9]{3}-[0-9]{5}-[a-z0-9]|nature[0-9]+)(?:\.pdf)?/?", path, re.I)
+        if match:
+            return doi_key("10.1038/" + match[1])
     if host in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}:
         m = re.fullmatch(r"/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5})(?:v[1-9][0-9]*)?(?:\.pdf)?/?", path)
         return m.group(1) if m else None

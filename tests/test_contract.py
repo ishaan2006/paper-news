@@ -23,7 +23,8 @@ BSKY = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts"
 OPENREVIEW = "https://api2.openreview.net/notes/search"
 DID = "did:plc:" + "a" * 24
 ATTENTION_DOMAINS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "doi.org", "nature.com", "science.org",
-                     "pnas.org", "cell.com")
+                     "pnas.org", "cell.com", "ssrn.com", "journals.plos.org", "link.springer.com",
+                      "onlinelibrary.wiley.com")
 
 
 def bsky_post(rkey, hours_ago, likes, links=(), card=None, media=None):
@@ -173,7 +174,7 @@ def fake_get(url):
             start, end = dt.date.fromisoformat(path[2]), dt.date.fromisoformat(path[3])
         except ValueError as exc:
             raise AssertionError("Invalid Rxiv date range " + url) from exc
-        if end - start != dt.timedelta(days=1):
+        if (end - start).days not in (0, 1):
             raise AssertionError("Unexpected Rxiv date range " + url)
         data = {"messages": [{"status": "ok", "count": 0, "cursor": 0}], "collection": []}
     elif url.startswith(HN + "?"):
@@ -240,13 +241,13 @@ class Contract(unittest.TestCase):
         self.assertEqual(doc["papers"][A]["openreview"], {
             "checked": "2026-12-11", "forum": "abcDEF123", "venue": "ICLR 2027 Conference Submission"})
         self.assertEqual(doc["papers"][B]["openreview"], {"checked": "2026-12-11", "forum": None, "venue": None})
-        self.assertIsNone(doc["papers"][F]["openreview"])  # New-only papers are not looked up
+        self.assertEqual(doc["papers"][F]["openreview"]["checked"], "2026-12-11")
         self.assertEqual(doc["papers"][A]["s2"], {"checked": "2026-12-11", "url": S2_RECORDS[A]["url"],
                                                   "citations": 12, "influential": 3, "tldr": "A fast index for search."})
         self.assertEqual(doc["papers"][B]["s2"]["tldr"], None)
         self.assertEqual(doc["papers"][C]["s2"], {"checked": "2026-12-11", "url": None, "citations": None,
                                                   "influential": None, "tldr": None})
-        self.assertIsNone(doc["papers"][F]["s2"])  # New-only papers are not looked up
+        self.assertEqual(doc["papers"][F]["s2"]["checked"], "2026-12-11")
         self.assertEqual(len(doc["history"]["bsky"][0]["points"]), 5)
         self.assertEqual(doc["history"]["lobsters"], [{"at": doc["generated_at"], "points": {}}])
         self.assertFalse(any(p["retracted"] for p in doc["papers"].values()))

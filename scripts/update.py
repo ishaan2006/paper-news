@@ -119,7 +119,7 @@ def _edition(previous, source, now, get):
         return edition, papers, False
     except (ValueError, OSError) as exc:
         LOG.warning("%s feed failed: %s", source, exc)
-        if prior:
+        if prior and prior.get("checked_at"):
             kept = copy.deepcopy(prior)
             kept["status"] = "carried"
         else:
@@ -134,23 +134,35 @@ def _prior_feed(previous, source):
 def _rxiv_edition(previous, server, now, get):
     prior = _prior_feed(previous, server)
     try:
-        edition, papers, evidence = preprints.fetch_rxiv(get, server, now)
+        today = _stamp(now)[:10]
+        yesterday = _stamp(now - dt.timedelta(days=1))[:10]
+        # Once yesterday has been read in full after midnight, only today's pages can grow.
+        if (prior and prior.get("status") in ("ok", "carried") and (prior.get("checked_at") or "")[:10] == today
+                and yesterday in prior["dates"].values()):
+            edition, papers, evidence = preprints.fetch_rxiv(get, server, now, today_only=True)
+            for key, day in prior["dates"].items():
+                if day == yesterday:
+                    edition["items"][key] = "new"
+                    edition["dates"][key] = day
+            edition.update(date=max(edition["dates"].values()), status="ok")
+        else:
+            edition, papers, evidence = preprints.fetch_rxiv(get, server, now)
         edition.update(checked_at=_stamp(now), status=edition.get("status", "ok"))
         return edition, papers, evidence, False
     except (OSError, ValueError) as exc:
         LOG.warning("%s feed failed: %s", server, exc)
         kept = copy.deepcopy(prior) if prior else {
             "status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}}
-        if prior:
+        if prior and prior.get("checked_at"):
             kept["status"] = "carried"
         return kept, {}, [], False
 
 
 def _dated_edition(previous, source, fetch, now):
-    """Fetch a non-arXiv dated feed, reusing a same-day successful edition and carrying on failure."""
+    """Reuse daily editions except SSRN, whose registrations arrive throughout the day."""
     prior = _prior_feed(previous, source)
     today = _stamp(now)[:10]
-    if (isinstance(prior, dict) and prior.get("status") == "ok"
+    if (source != "ssrn" and isinstance(prior, dict) and prior.get("status") == "ok"
             and (prior.get("checked_at") or "")[:10] == today):
         return copy.deepcopy(prior), {}, True
     try:
@@ -162,12 +174,12 @@ def _dated_edition(previous, source, fetch, now):
         LOG.warning("%s feed failed: %s", source, exc)
         kept = copy.deepcopy(prior) if prior else {
             "status": "unavailable", "date": None, "checked_at": None, "items": {}, "dates": {}}
-        if prior:
+        if prior and prior.get("checked_at"):
             kept["status"] = "carried"
         return kept, {}, False
 
 
-HISTORY_HOURS = 170
+HISTORY_HOURS = 178
 STORY_SOURCES = {"hn": "points", "lobsters": "points", "bsky": "engagement"}  # source -> the count each story accumulates
 OPENREVIEW_LOOKUPS = 20  # per build; ranked papers are checked at most once per UTC day
 PEOPLE_LOOKUPS = 500
@@ -175,7 +187,7 @@ RXIV_REQUESTS = 20  # per server per build, including edition pages and DOI look
 
 
 def _story_history(old, source, now):
-    """Previous readings (story ID -> count) of *source*, full within 26h and 4h-bucketed up to 170h."""
+    """Previous readings (story ID -> count) of *source*, full within 26h and 4h-bucketed through the weekly baseline tolerance."""
     readings = (old or {}).get("history", {}).get(source, [])
     full_window = dt.timedelta(hours=26)
     max_window = dt.timedelta(hours=HISTORY_HOURS)
@@ -193,23 +205,66 @@ def _story_history(old, source, now):
     return [thinned[b] for b in sorted(thinned)] + recent
 
 
-def _story_gains(stories_by_paper, history, base, field, tolerance=dt.timedelta(hours=1)):
+def _story_gains(stories_by_paper, history, base, field, tolerance=dt.timedelta(hours=1), *, metrics=None, end=None):
     """Count gained since *base*: stories absent from the baseline reading count from zero
     only if they were posted after it; otherwise their earlier count is unknown and skipped."""
     near = [r for r in history if abs(_parse_stamp(r["at"]) - base) <= tolerance]
-    reading = min(near, key=lambda r: (abs(_parse_stamp(r["at"]) - base), r["at"]))["points"] if near else {}
+    baseline = min(near, key=lambda r: (abs(_parse_stamp(r["at"]) - base), r["at"])) if near else None
+    reading = baseline["points"] if baseline else {}
+    measured = _parse_stamp(baseline["at"]).timestamp() if baseline else None
     cutoff = base.timestamp()
     gains = {}
     for key, stories in stories_by_paper.items():
-        gain = 0
+        gain = net = reliability = 0
         for story in stories:
             if story["id"] in reading:
-                gain += max(0, story[field] - reading[story["id"]])
+                delta, start = story[field] - reading[story["id"]], measured
             elif story["created"] > cutoff:
-                gain += story[field]
+                delta, start = story[field], story["created"]
+            else:
+                continue
+            # Keep the legacy positive sum for Hot. Discovery reconciles declines too.
+            gain += max(0, delta)
+            net += delta
+            if metrics is not None and delta > 0:
+                reliability += delta * (max(0, end.timestamp() - max(cutoff, start)) / 3600) ** .5
         if gain > 0:
             gains[key] = gain
+            if metrics is not None:
+                metrics[key] = {"gain": max(0, net), "hours": round((reliability / gain) ** 2, 6)}
     return gains
+
+
+def _daily_activity(old, stories, now):
+    """UTC observation-day gains per paper, so stories aging out of search remain measurable."""
+    history = (old or {}).get("history", {})
+    cutoff = (now.date() - dt.timedelta(days=365)).isoformat()
+    days = {day: values for day, values in history.get("daily", {}).items() if day >= cutoff}
+    today = now.date().isoformat()
+    if today in days:
+        days[today] = copy.deepcopy(days[today])
+    for source, field in STORY_SOURCES.items():
+        readings = history.get(source, [])
+        if stories[source] is None or not readings or _parse_stamp(readings[-1]["at"]) >= now:
+            continue
+        # Use the last observation of each story even when an intermediate page omitted it.
+        last = {}
+        for reading in readings:
+            last.update(reading["points"])
+        baseline = _parse_stamp(readings[-1]["at"]).timestamp()
+        totals = days.setdefault(today, {}).setdefault(source, {})
+        for key, rows in stories[source].items():
+            for row in rows:
+                before = last.get(row["id"], 0 if row["created"] > baseline else None)
+                if before is not None and row[field] > before:
+                    totals[key] = totals.get(key, 0) + row[field] - before
+    # Leave room for raw counters and cache records under the companion file limit.
+    size = 0
+    for day in sorted(days, reverse=True):
+        size += len(json.dumps(days[day], separators=(",", ":")))
+        if size > 10 << 20:
+            del days[day]
+    return days
 
 
 def _eligible_doi_candidates(stories, histories, selected, samples, old, hot_hours):
@@ -256,8 +311,24 @@ def _prior_paper(old, key, aliases=None):
                  if canonical == key and alias in records), {})
 
 
+def _lookup_order(ranked, new_rows):
+    """Give New-only papers one lookup per four ranked papers while both queues have work."""
+    ranked = list(dict.fromkeys(ranked))
+    seen = set(ranked)
+    fresh = iter(row["id"] for row in new_rows if row["id"] not in seen)
+    order = []
+    for index, key in enumerate(ranked, 1):
+        order.append(key)
+        if index % 4 == 0:
+            candidate = next(fresh, None)
+            if candidate:
+                order.append(candidate)
+    order.extend(fresh)
+    return order
+
+
 def _semantic_scholar(papers, order, old, now, post, evidence=None, aliases=None):
-    """One batch per build for ranked papers not checked today; failures keep the last values."""
+    """One batch per build for papers not checked today; failures keep the last values."""
     today = _stamp(now)[:10]
     for key in papers:
         papers[key]["s2"] = copy.deepcopy(_prior_paper(old, key, aliases).get("s2"))
@@ -278,11 +349,14 @@ def _semantic_scholar(papers, order, old, now, post, evidence=None, aliases=None
         evidence.sort()
     empty = {"url": None, "citations": None, "influential": None, "tldr": None}
     for key in due:
-        papers[key]["s2"] = {"checked": today, **(found.get(key) or empty)}
+        previous = papers[key]["s2"] or empty
+        current = found.get(key) or empty
+        papers[key]["s2"] = {"checked": today, **{
+            k: current[k] if current.get(k) is not None else previous[k] for k in empty}}
 
 
 def _openreview(papers, order, old, now, get, aliases=None):
-    """Attach venue badges to ranked papers, re-checking each at most once per UTC day."""
+    """Attach venue badges in priority order, re-checking each at most once per UTC day."""
     today = _stamp(now)[:10]
     budget, failures = OPENREVIEW_LOOKUPS, 0
     for key in papers:
@@ -456,13 +530,16 @@ def _fields(subjects):
     return paper_ids.paper_fields(subjects)
 
 
+PREPRINT_SOURCES = {"biorxiv", "medrxiv", "ssrn", "osf", "europepmc"}
+
+
 def _confirmed_alias_evidence(evidence, papers):
     """Keep Crossref suggestions only when a known preprint record confirms one endpoint."""
     arxiv_id = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z")
 
     def preprint(key):
         return (bool(arxiv_id.fullmatch(key))
-                or papers.get(key, {}).get("source") in ("biorxiv", "medrxiv"))
+                or papers.get(key, {}).get("source") in PREPRINT_SOURCES)
 
     confirmed = set()
     for pair in evidence:
@@ -485,7 +562,7 @@ def _aliases(old, evidence, papers):
     def saved_preprint(key):
         return (bool(arxiv_id.fullmatch(key))
                 or key.startswith(("doi:10.1101/", "doi:10.64898/"))
-                or known_papers.get(key, {}).get("source") in ("biorxiv", "medrxiv"))
+                or known_papers.get(key, {}).get("source") in PREPRINT_SOURCES)
 
     trusted_prior = [pair for pair in prior_evidence if isinstance(pair, (tuple, list))
                      and len(pair) == 2 and isinstance(pair[0], str) and saved_preprint(pair[0])]
@@ -536,7 +613,7 @@ def _aliases(old, evidence, papers):
         source = papers.get(key, {}).get("source") or ""
         if arxiv_id.fullmatch(key):
             return 0, key
-        if source in ("biorxiv", "medrxiv") or (key in outgoing and key not in incoming):
+        if source in PREPRINT_SOURCES or (key in outgoing and key not in incoming):
             return 1, key
         return (2 if key in outgoing else 3), key
 
@@ -629,6 +706,9 @@ def _resolve_dois(priorities, hints, fresh, old, now, get, rxiv_gets, aliases):
                 _preserve_abstract(paper, priors.get(key) or {})
                 result[key] = paper
                 unresolved.discard(key)
+    for key in unresolved.intersection((old or {}).get("papers", {})):
+        result[key] = copy.deepcopy(old["papers"][key])
+        unresolved.remove(key)
     return result, unresolved, evidence
 
 
@@ -673,27 +753,56 @@ def _source_class(url):
     return "other"
 
 
-def _retractions(papers, get, old):
-    """Apply OpenAlex retraction flags to DOI papers without affecting ranking or membership.
-
-    A failed lookup carries the prior flag: a retraction notice is not withdrawn by an outage.
-    """
-    prior = {key: paper.get("retracted") is True
-             for key, paper in ((old or {}).get("papers") or {}).items() if isinstance(paper, dict)}
+def _openalex_metrics(papers, get, old, ranked, now, aliases=None):
+    """Refresh ranked papers and DOIs, rotating through New arXiv papers."""
+    # A ranked-only paper drops out of papers when retracted, so remember its ID separately.
+    aliases = aliases or {}
+    withdrawn = set((old or {}).get("history", {}).get("retracted", []))
+    other = []
+    keys = [key for key, target in aliases.items() if target in papers and key not in papers]
     for key, paper in papers.items():
-        paper["retracted"] = prior.get(key, paper.get("retracted") is True)
-    keys = sorted(key for key in papers if key.startswith("doi:"))
-    if not keys:
-        return
-    try:
-        works = sources.fetch_openalex_works(get, keys)
-    except (OSError, ValueError) as exc:
-        LOG.warning("optional OpenAlex retraction lookup failed: %s", exc)
-        return
-    for key, entry in works.items():
-        paper = papers.get(key)
-        if paper is not None:
-            paper["retracted"] = entry["retracted"] is True
+        prior = (old or {}).get("papers", {}).get(key, {})
+        if paper.get("retracted") or prior.get("retracted"):
+            withdrawn.add(key)
+        if "openalex_citations" in prior:
+            paper["openalex_citations"] = prior["openalex_citations"]
+        if key in ranked or key.startswith("doi:"):
+            keys.append(key)
+        else:
+            other.append(key)
+    if other:
+        start = (int(now.timestamp() // 3600) * 500) % len(other)
+        keys.extend((other[start:] + other[:start])[:500])
+    failures = 0
+    for start in range(0, len(keys), 50):
+        try:
+            works = sources.fetch_openalex_works(get, keys[start:start + 50])
+        except (OSError, ValueError) as exc:
+            LOG.warning("OpenAlex metrics batch failed: %s", exc)
+            failures += 1
+            if failures >= 3:
+                break
+            continue
+        for key, entry in works.items():
+            if entry.get("retracted") is True:
+                withdrawn.add(key)
+            elif entry.get("retracted") is False:
+                withdrawn.discard(key)
+            if key not in papers:
+                continue
+            paper = papers[key]
+            if "citations" in entry:
+                paper["openalex_citations"] = entry["citations"]
+            if key.startswith("doi:") and not paper.get("fields") and entry.get("subjects"):
+                paper["subjects"] = sorted(set(paper.get("subjects", []) + entry["subjects"]))
+                paper["fields"] = paper_ids.paper_fields(paper["subjects"])
+            for field in ("abstract", "code"):
+                if not paper.get(field) and entry.get(field):
+                    paper[field] = entry[field]
+    blocked = withdrawn | {aliases[key] for key in withdrawn if key in aliases}
+    for key, paper in papers.items():
+        paper["retracted"] = key in blocked
+    return sorted(withdrawn)
 
 
 def _people(papers, get, old, now, aliases=None):
@@ -754,7 +863,7 @@ def _log_build_summary(stats):
         stats.get("written", False), stats.get("elapsed", 0.0))
 
 
-def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None):
+def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None, candidates=None):
     """Build the public document and always report the run's source evidence."""
     global _LAST_BUILD_SUMMARY
     started = time.monotonic()
@@ -771,11 +880,18 @@ def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None
         category = _source_class(url)
         calls = stats["source_calls"]
         calls[category] = calls.get(category, 0) + 1
-        return get(url)
+        try:
+            response = get(url)
+        except (ValueError, OSError):
+            stats.setdefault("source_errors", {}).setdefault(category, []).append("failure")
+            raise
+        if response[0] >= 400:
+            stats.setdefault("source_errors", {}).setdefault(category, []).append(response[0])
+        return response
 
     try:
         doc = _build(now=now, previous=previous, get=tracked_get, hot_hours=hot_hours, stats=stats,
-                     allow_quiet_start=allow_quiet_start, post=post)
+                     allow_quiet_start=allow_quiet_start, post=post, candidates=candidates)
         payload = (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
         stats["output_bytes"] = len(payload)
         stats["gzip_bytes"] = len(gzip.compress(payload, mtime=0))
@@ -794,12 +910,15 @@ def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None
             if attempts or logical:
                 stats["source_retries"][provider] = retries
         stats["elapsed"] = time.monotonic() - started
+        if candidates is not None and "coverage" in candidates:
+            candidates["coverage"].update(requests=stats["source_calls"], errors=stats.get("source_errors", {}),
+                                          elapsed_seconds=round(stats["elapsed"], 2))
         _LAST_BUILD_SUMMARY = stats
         if not _DEFER_BUILD_SUMMARY:
             _log_build_summary(stats)
 
 
-def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, post=None):
+def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, post=None, candidates=None):
     """Build the public document, isolating independent provider failures."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -831,7 +950,7 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         return {"status": "ok" if items else "quiet", "date": latest, "items": items, "dates": dates}, meta
 
     def _ssrn_feed():
-        latest, items, dates, meta = sources.fetch_ssrn_preprints(get, now)
+        latest, items, dates, meta = sources.fetch_ssrn_preprints(get, now, evidence=alias_evidence)
         return {"status": "ok" if items else "quiet", "date": latest, "items": items, "dates": dates}, meta
 
     def _epmc_feed():
@@ -930,6 +1049,9 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     aliases, alias_evidence, alias_conflicts = _aliases(old, alias_evidence, fresh)
     canonical_stories = {source: ranking.canonical_gains(rows, aliases) if rows is not None else None
                          for source, rows in stories.items()}
+    daily = _daily_activity(old, canonical_stories, now)
+    if daily:
+        histories["daily"] = daily
     unresolved_dois = {aliases.get(key, key) for key in unresolved_dois}
     for source in canonical_stories:
         if canonical_stories[source] is not None:
@@ -962,27 +1084,36 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         stats["absent_counters"][name] = sum(key not in end_values for key in base_values)
         stats["negative_deltas"][name] = sum(end_values[key] < value for key, value in base_values.items()
                                                if key in end_values)
-        if name in ("week", "month", "3month", "6month", "year"):
-            interiors = [t for t in (selected["P"], selected["Bhot"], selected["Bday"]) if t in samples]
-        else:
-            interiors = [t for t in (selected["P"],) if t in samples]
-            if name == "24h" and hot_hours != 24 and selected["Bhot"] in samples:
-                interiors.append(selected["Bhot"])
-        hf_rows = ranking.rank(samples, end, base, interiors)
+        # Reuse measured shorter starts across builds instead of losing them as P advances.
+        readings = dict(samples)
+        for row in (prior_view or {}).get("rows", []):
+            hf = row["hf"]
+            if hf and row["id"] not in base_values:
+                start = _parse_stamp(hf["from"])
+                if base < start < end and start not in samples:
+                    readings.setdefault(start, {})[row["id"]] = hf["before"]
+        hf_rows = ranking.rank(readings, end, base, readings)
         base_text = _stamp(base)
         stats["short_spans"][name] = sum(row["from"] > base_text for row in hf_rows)
         by_source = {"hf": {aliases.get(row["id"], row["id"]): row["total"] - row["before"] for row in hf_rows}}
         tol = dt.timedelta(hours=24) if name in ("month", "3month", "6month", "year") else (
             dt.timedelta(hours=4) if name == "week" else dt.timedelta(hours=1))
+        measured = {}
         for source, field in STORY_SOURCES.items():
             if source in ranking.weights_for_view(name) and canonical_stories[source] is not None:
-                by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field, tolerance=tol)
+                by_source[source] = _story_gains(canonical_stories[source], histories[source], base, field, tolerance=tol,
+                                                metrics=measured.setdefault(source, {}) if candidates is not None else None, end=end)
         combined, scales[name] = ranking.combine(by_source, weights=ranking.weights_for_view(name))
-        if name in ("week", "month", "3month", "6month", "year"):
-            combined = combined[:150]
         detail = {row["id"]: {k: row[k] for k in ("from", "before", "total")} for row in hf_rows}
         provisional[name] = [dict(row, hf=detail.get(row["id"])) for row in combined]
         stats["candidates"][name] = len(provisional[name])
+        if candidates is not None:
+            full = [dict(row, story_metrics={source: entries[row["id"]] for source, entries in measured.items()
+                                             if row["id"] in entries}) for row in provisional[name]]
+            candidates["views"][name] = {"rows": full, "baseline": base_text,
+                                          "as_of": _stamp(end), "scales": scales[name]}
+        if name in ("week", "month", "3month", "6month", "year"):
+            provisional[name] = provisional[name][:150]
 
     positive_order = []
     positions = {}
@@ -1006,6 +1137,12 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                 retained_ids.update(row["id"] for row in carried["rows"])
     ids.update(aliases.get(key, key) for key in list(ids))
     retained_ids.update(aliases.get(key, key) for key in list(retained_ids))
+    if candidates is not None:
+        # Resolve overflow after the public movers under the existing Atom request limit.
+        overflow = [r["id"] for r in candidates["views"].get("week", {}).get("rows", [])[150:]
+                    if r["id"] not in ids]
+        positive_order.extend(overflow)
+        ids.update(overflow)
     arxiv_ids = {key for key in ids if not key.startswith("doi:")}
     papers, unresolved = _resolve(arxiv_ids, fresh, old, now, positive_order, get)
     papers.update(doi_meta)
@@ -1087,28 +1224,42 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     new_rows = ranking.new_rows(feeds_out, aliases)
     ranked_names = ("hot", "24h", "week", "month", "3month", "6month", "year")
     referenced = {row["id"] for name in ranked_names if name in views for row in views[name]["rows"]}
-    referenced.update(row["id"] for row in new_rows)
-    papers = {key: papers[key] for key in sorted(referenced) if key in papers}
-    _retractions(papers, get, old)
+    new_ids = {row["id"] for row in new_rows}
+    if candidates is not None:
+        candidates["papers"] = {key: paper for key, paper in papers.items()
+                                if key not in referenced and key not in new_ids}
+        candidates["coverage"] = {"attention": {s: None if v is None else len(v) for s, v in stories.items()},
+                                  "unresolved": len(unresolved), "alias_conflicts": len(alias_conflicts)}
+    papers = {key: papers[key] for key in sorted(referenced | new_ids) if key in papers}
+    withdrawn = _openalex_metrics(papers, get, old, referenced, now, aliases)
+    if withdrawn:
+        histories["retracted"] = withdrawn
+    # Retractions remain visible in New with a warning, including during provider outages.
+    for name, view in views.items():
+        view["rows"] = [r for r in view["rows"] if r["id"] in papers and not papers[r["id"]]["retracted"]]
+        if not view["rows"] and view["missing"]:
+            view.update(status="unavailable", missing=0, scales={}, as_of=None, baseline=None)
+            stats["views"][name] = {"status": "unavailable", "as_of": None, "baseline": None}
+            stats["missing"][name] = 0
+    for key in referenced - new_ids:
+        if papers.get(key, {}).get("retracted"):
+            del papers[key]
     _people(papers, get, old, now, aliases)
 
     code_checked = old.get("code_checked_at") if old else None
     should_fetch_code = not code_checked or code_checked[:10] != _stamp(now)[:10]
+    codes = None
     if should_fetch_code:
         try:
             codes = sources.fetch_codes(get)
-            for key, paper in papers.items():
-                paper["code"] = codes.get(key)
             code_checked = _stamp(now)
         except (OSError, ValueError) as exc:
             LOG.warning("optional code lookup failed: %s", exc)
-            for key, paper in papers.items():
-                prior = _prior_paper(old, key, aliases)
-                paper["code"] = sources.safe_code(prior.get("code"))
-    else:
-        for key, paper in papers.items():
-            prior = _prior_paper(old, key, aliases)
-            paper["code"] = sources.safe_code(prior.get("code"))
+    for key, paper in papers.items():
+        prior = _prior_paper(old, key, aliases)
+        cached = sources.safe_code(prior.get("code")) if codes is None else None
+        paper["code"] = ((codes or {}).get(key) or cached or sources.safe_code(paper.get("code"))
+                         or sources.abstract_code(paper.get("abstract")))
 
     display = {"hn": ("id", "points", "comments"), "lobsters": ("id", "points", "comments"),
                "bsky": ("post", "engagement")}
@@ -1122,12 +1273,12 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
                 paper[source] = _prior_paper(old, key, aliases).get(source)
     for source, field in STORY_SOURCES.items():
         if stories[source] is not None:
-            # shortcut: history rides in the public artifact (~100 KB); split it out if payload matters
             histories[source].append({"at": _stamp(now), "points": {
                 story["id"]: story[field] for entries in stories[source].values() for story in entries}})
     ranked_order = [row["id"] for name in ranked_names if name in views for row in views[name]["rows"] if row["id"] in papers]
-    _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get, aliases)
-    _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post, alias_evidence, aliases)
+    lookup_order = _lookup_order(ranked_order, new_rows)
+    _openreview(papers, lookup_order, old, now, get, aliases)
+    _semantic_scholar(papers, lookup_order, old, now, post, alias_evidence, aliases)
 
     tex.enrich(papers, old["papers"] if old else {}, get)
 
@@ -1152,11 +1303,6 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
         if not allow_quiet_start and not any(feed["status"] in ("ok", "quiet") and feed["items"]
                    for feed in feeds_out.values()):
             raise ValueError("cold start requires at least one nonempty New edition")
-    # Drop rows whose metadata is unavailable; this also protects the exact union invariant.
-    for name in ("hot", "24h", "week", "month", "3month", "6month", "year"):
-        view = doc["views"].get(name)
-        if view and view["rows"]:
-            view["rows"] = [r for r in view["rows"] if r["id"] in papers]
     validate(doc)
     return doc
 
@@ -1462,14 +1608,21 @@ def main(argv=None):
             return 0
         previous = _read_previous(args.prev, sources.get, now, state_path=args.prev_state)
         _DEFER_BUILD_SUMMARY = True
+        candidates = {"views": {}}
         doc = build(now=now, previous=previous, get=sources.get, hot_hours=HOT_HOURS,
-                    allow_quiet_start=args.allow_quiet_start, post=sources.post)
+                    allow_quiet_start=args.allow_quiet_start, post=sources.post, candidates=candidates)
         public_doc, state_doc = split_artifact(doc)
         state_out = args.state_out or _default_state_path(args.out)
         feed_out = args.feed_out or (Path(args.out).with_name("feed.xml") if Path(args.out).name == "data.json" else None)
         _atomic_write_pair(args.out, state_out, public_doc, state_doc)
         if feed_out is not None:
             _atomic_write_bytes(feed_out, feed.render_rss(public_doc))
+        if Path(args.out).name == "data.json":
+            from scripts.archive import candidate_index
+            index = candidate_index(public_doc, state_doc, candidates, os.getenv("PN_PREVIOUS_CANDIDATES"))
+            _atomic_write_bytes(Path(args.out).with_name("candidates.json"),
+                                json.dumps(index, separators=(",", ":"), ensure_ascii=False,
+                                           allow_nan=False, sort_keys=True).encode())
         if _LAST_BUILD_SUMMARY is not None:
             _LAST_BUILD_SUMMARY["written"] = True
             _LAST_BUILD_SUMMARY["output_bytes"] = len(_serialize_json(public_doc))

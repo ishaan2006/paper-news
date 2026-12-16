@@ -6,6 +6,8 @@ import json
 import re
 from urllib.parse import quote
 
+from scripts.sources import abstract_code
+
 API = "https://api.biorxiv.org"
 SERVERS = {"biorxiv", "medrxiv"}
 PAGE_SIZE = 30
@@ -152,7 +154,7 @@ def _metadata(row, server, key, version, now, doi_key, paper_fields, abstract_sn
     metadata = {
         "title": title, "authors": authors, "subjects": [f"{server}:{category.lower().replace(' ', '-')}"],
         "version": version, "submitted_at": _day(row["date"]).isoformat(),
-        "checked_at": stamp, "code": None, "hn": None, "bsky": None,
+        "checked_at": stamp, "code": abstract_code(row.get("abstract")), "hn": None, "bsky": None,
         "openreview": None, "s2": None, "source": server, "page": page, "pdf": pdf,
         "fields": paper_fields([f"{server}:{category}"]), "venue": None,
     }
@@ -162,12 +164,13 @@ def _metadata(row, server, key, version, now, doi_key, paper_fields, abstract_sn
     return metadata, [(key, journal_key)] if journal_key else []
 
 
-def fetch_rxiv(get, server, now):
-    """Fetch a complete two-day UTC edition; incomplete pagination raises."""
+def fetch_rxiv(get, server, now, *, today_only=False):
+    """Fetch one or two full UTC dates. Incomplete pagination raises."""
     if server not in SERVERS:
         raise ValueError("unknown rxiv server")
     today = _now_day(now)
-    start, end = today - dt.timedelta(days=1), today
+    start = today if today_only else today - dt.timedelta(days=1)
+    end = today
     doi_key, paper_fields, abstract_snippet = _helpers()
     rows, fingerprints, cursor, total = [], set(), 0, None
     for _ in range(PAGE_LIMIT):

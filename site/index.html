@@ -145,6 +145,15 @@ footer p{max-width:70ch;margin:6px 0}
  footer{padding-left:0}
  .footlinks a{min-height:44px;display:inline-flex;align-items:center}
 }
+#discovery:not(:empty){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:18px;font-size:13px}
+.field-chips{width:100%;white-space:nowrap;overflow-x:auto}
+.field-chips button[aria-pressed=true]{background:#392618;color:white}
+#discovery select{font:inherit;padding:7px;color:var(--ink);background:var(--card);border:1px solid var(--tagline);border-radius:5px;max-width:100%}
+#discovery details[open]{width:100%;overflow-wrap:anywhere}
+#discovery summary,.explore summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.explore{margin-top:7px;font-size:13px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.explore a{display:block;margin-top:5px}
+.explore button,#discovery button{margin:3px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -161,6 +170,7 @@ footer p{max-width:70ch;margin:6px 0}
 <span class="stamp" id="stamp"></span>
 </div>
 <p class="intro" id="intro"></p>
+<div id="discovery"></div>
 <main>
   <h1 id="results-heading" tabindex="-1">Papers</h1>
   <div class="shortcut-help hidden" id="shortcut-help" role="region" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> move</span><span><kbd>s</kbd> save</span><span><kbd>m</kbd> abstract</span><span><kbd>o</kbd>/<kbd>Enter</kbd> open</span><span><kbd>/</kbd> search</span><span><kbd>?</kbd> help</span><button type="button" id="shortcut-close" aria-label="Close shortcuts help">Close</button></div>
@@ -172,7 +182,7 @@ footer p{max-width:70ch;margin:6px 0}
 </main>
 <footer>
   <details><summary>About</summary><p>Hot measures changes in Hugging Face votes. It favors papers seen by that community. New includes announcements from arXiv and supported preprint servers. Inclusion does not imply peer review.</p><p>Vote counts are public aggregate readings. Local saves stay in this browser and are not sent to a server.</p></details>
-  <details><summary>How ranking works</summary><p>Each paper's attention is measured per source inside the same window (about 6 hours for Hot, 24 hours for 24h, 7 days for Week, or 30, 90, 180, or 365 days for the longer views): Hugging Face votes gained, Hacker News points gained by stories linking to it, Lobste.rs points gained by stories linking to it, and Bluesky likes, reposts and quotes gained by posts linking to it. Each gain is compared with that source's top movers right now: a gain as large as the source's top 10% counts as one unit, on a log scale so one viral spike cannot swamp everything. Units are weighted (HF 1.0, HN 0.8, Lobste.rs 0.6, Bluesky 0.5) and summed. A paper that rises on several sources ranks above one that rises on a single source. The raw gains are shown on every row.</p><p>HF gains subtract an earlier count from the latest one; papers without a usable earlier reading are skipped, and a shorter span is labeled. HN points, Lobste.rs points, and Bluesky reactions earned before the available story history are never counted as new. OpenReview links show a paper's venue status, Semantic Scholar adds citation counts and TLDR summaries, and OpenAlex supplies retraction notices; none of these affects ranking. Data can be delayed by source updates and scheduled refreshes.</p></details>
+  <details><summary>How ranking works</summary><p>Each paper's attention is measured per source inside the same window (about 6 hours for Hot, 24 hours for 24h, 7 days for Week, or 30, 90, 180, or 365 days for the longer views): Hugging Face votes gained, Hacker News points gained by stories linking to it, Lobste.rs points gained by stories linking to it, and Bluesky likes, reposts and quotes gained by posts linking to it. Each gain is compared with that source's top movers right now: a gain as large as the source's top 10% counts as one unit, on a log scale so one viral spike cannot swamp everything. Units are weighted (HF 1.0, HN 0.8, Lobste.rs 0.6, Bluesky 0.5) and summed. A paper that rises on several sources ranks above one that rises on a single source. The raw gains are shown on every row.</p><p>HF gains subtract an earlier count from the latest one; papers without a usable earlier reading are skipped, and a shorter span is labeled. HN points, Lobste.rs points, and Bluesky reactions earned before the available story history are never counted as new. OpenReview links show a paper's venue status, Semantic Scholar adds citation counts and TLDR summaries, and OpenAlex supplies citation counts and retraction notices. Retracted papers are excluded from ranked views. Data can be delayed by source updates and scheduled refreshes.</p></details>
   <nav class="footlinks" aria-label="More information"><a href="https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats">Vote history archive</a><a href="https://huggingface.co/papers/trending">Daily Papers</a><a href="https://arxiv.org/">arXiv</a><a href="./feed.xml">RSS feed</a></nav>
 </footer>
 </div>
@@ -181,7 +191,7 @@ footer p{max-width:70ch;margin:6px 0}
 (() => {
   'use strict';
   const $ = s => document.querySelector(s),
-    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'new', 'quant', 'interp', 'saved', 'following'],
+    VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year', 'discover', 'new', 'quant', 'interp', 'saved', 'following'],
     RANKED_VIEWS = ['hot', '24h', 'week', 'month', '3month', '6month', 'year'],
     CS_TOPICS = [['CS', 'cs'], ['AI', 'cs.AI'], ['ML', 'cs.LG'], ['Cyber', 'cs.CR'], ['NLP', 'cs.CL'], ['Vision', 'cs.CV'], ['Robotics', 'cs.RO'], ['Software', 'cs.SE'], ['Systems', 'cs.DC'], ['Agents', 'cs.MA'], ['Graphics', 'cs.GR']],
     FOCUS_TOPICS = [['ML Interp', 'interp'], ['Neurobio', 'neuro']],
@@ -252,6 +262,11 @@ footer p{max-width:70ch;margin:6px 0}
       qBit = bits.find((x, i) => i > 0 && x.startsWith('q:'));
     if (doc?.hot_hours === 24 && view === 'hot') view = '24h';
     const res = { view, subject, page: Math.min(page, 999999) };
+    if (view === 'discover') {
+      const track = bits.find(x=>x.startsWith('track:'))?.slice(6);
+      if (Object.hasOwn(tracks,track)) res.track = track;
+      if (bits.includes('day') || bits.includes('month')) res.period = bits.includes('day') ? 'day' : 'month';
+    }
     const q = qBit ? qBit.slice(2, 202).trim() : '';
     if (q) res.q = q;
     const aBit = bits.find((x, i) => i > 0 && x.startsWith('a:')), aidBit = bits.find((x, i) => i > 0 && x.startsWith('aid:')), iBit = bits.find((x, i) => i > 0 && x.startsWith('i:'));
@@ -285,7 +300,7 @@ footer p{max-width:70ch;margin:6px 0}
 
   function hashFor(s) {
     const q = typeof s.q === 'string' ? s.q.trim() : '';
-    return '#' + [s.view, s.subject ? encodeURIComponent(s.subject) : '', s.view === 'author' && s.a ? 'a:' + encodeURIComponent(s.a) : '', s.view === 'author' && s.aid ? 'aid:' + s.aid : '', s.view === 'inst' && s.i ? 'i:' + encodeURIComponent(s.i) : '', q ? 'q:' + encodeURIComponent(q) : '', s.page > 1 ? 'p' + s.page : ''].filter(Boolean).join('+');
+    return '#' + [s.view, s.view==='discover' && Object.hasOwn(tracks,s.track) ? 'track:'+s.track : '', s.view==='discover' && ['day','month'].includes(s.period) ? s.period : '', s.subject ? encodeURIComponent(s.subject) : '', s.view === 'author' && s.a ? 'a:' + encodeURIComponent(s.a) : '', s.view === 'author' && s.aid ? 'aid:' + s.aid : '', s.view === 'inst' && s.i ? 'i:' + encodeURIComponent(s.i) : '', q ? 'q:' + encodeURIComponent(q) : '', s.page > 1 ? 'p' + s.page : ''].filter(Boolean).join('+');
   }
 
   function navigate(s, replace = false, focus = false) {
@@ -419,13 +434,13 @@ footer p{max-width:70ch;margin:6px 0}
       lastTag = tag;
       refreshFailed = false;
       if (doc && window.scrollY > window.innerHeight) { updateWaiting = next; render(); }
-      else { doc = next; lastGenerated = next.generated_at; updateWaiting = null; hydrateSaved(); render(); }
+      else { vectors=null; doc = next; lastGenerated = next.generated_at; updateWaiting = null; hydrateSaved(); render(); }
     } catch { refreshFailed = true; render(); }
     finally { clearTimeout(timer); loading = false; }
   }
 
   function active() { return parseHash(); }
-  function currentPaper(id) { return doc?.papers[canonical(id)] || null; }
+  function currentPaper(id) { return doc?.papers[canonical(id)] || (index?.base === doc && index?.papers[canonical(id)]) || null; }
   function canonical(id) { let seen = new Set(); while (doc?.aliases && Object.hasOwn(doc.aliases, id) && !seen.has(id)) { seen.add(id); id = doc.aliases[id]; } return id; }
   function hydrateSaved() {
     let unique = new Map();
@@ -699,6 +714,10 @@ footer p{max-width:70ch;margin:6px 0}
     if (validBsky(p.bsky)) { const [did, rkey] = p.bsky.post.split('/'); m.append(sep(), makeLink(`Bluesky ${p.bsky.engagement} ${p.bsky.engagement === 1 ? 'reaction' : 'reactions'}`, `https://bsky.app/profile/${did}/post/${rkey}`)); }
     if (validReview(p.openreview) && p.openreview.forum) m.append(sep(), makeLink(`OpenReview · ${p.openreview.venue.replace(' Conference ', ' ')}`, `https://openreview.net/forum?id=${encodeURIComponent(p.openreview.forum)}`));
     if (validS2(p.s2) && p.s2.url) m.append(sep(), makeLink(p.s2.citations === null ? 'Semantic Scholar' : `Semantic Scholar · ${p.s2.citations.toLocaleString('en-US')} ${p.s2.citations === 1 ? 'citation' : 'citations'}`, p.s2.url));
+    if ((!p.s2?.url || p.s2.citations === null) && Number.isSafeInteger(p.openalex_citations) && p.openalex_citations >= 0) {
+      const n = p.openalex_citations;
+      m.append(sep(), el('span', '', `OpenAlex · ${n.toLocaleString('en-US')} ${n === 1 ? 'citation' : 'citations'}`));
+    }
     if (s.view !== 'new' && (p.discussion === true || local?.discussion === true)) m.append(sep(), makeLink('Discussion', `https://huggingface.co/papers/${encodeURIComponent(id)}`));
   }
 
@@ -727,6 +746,228 @@ footer p{max-width:70ch;margin:6px 0}
       if (more > 0) { const c = el('span', 'more-count', ` +${more}`); c.title = `${more} more ${more === 1 ? 'paper' : 'papers'} on Paper News`; nodes.push(c); }
     }
     return nodes;
+  }
+
+  const tracks = {finance:'Finance', methods:'Transferable methods', systems:'Market data & systems', interp:'ML interpretability', neuro:'Neurobiology'};
+  const prefKey = 'paper-news:discover:v1';
+  const freshPrefs = () => ({topics:[], muted:[], useful:[], searches:[], last:0});
+  let prefs = freshPrefs(), mode = 'Global', lastVisit, index, graph, vectors, privateQuery = '';
+  try {
+    const v = JSON.parse(localStorage.getItem(prefKey));
+    if (v && ['topics','muted','useful','searches'].every(k => Array.isArray(v[k]) && v[k].every(x => typeof x === 'string'))
+        && Number.isFinite(v.last)) prefs = v;
+  } catch {}
+  lastVisit = prefs.last;
+  function persist() {
+    try { localStorage.setItem(prefKey, JSON.stringify(prefs)); } catch { memoryWarning = true; }
+  }
+  function action(label, fn) {
+    const b = el('button','more-btn',label);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function switchPref(k,value) {
+    prefs[k] = prefs[k].includes(value) ? prefs[k].filter(x => x !== value) : prefs[k].concat(value);
+    persist(); render();
+  }
+  async function sidecar(file, base) {
+    const res = await fetch('./'+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(20000)});
+    if (!res.ok) throw Error();
+    const d = await res.json();
+    if (!base.generation || d.generation !== base.generation) throw Error();
+    return d;
+  }
+  async function discover(base) {
+    const state = index = {base, papers:Object.create(null)};
+    vectors = null;
+    try {
+      const d = await sidecar('discover',base);
+      for (const [id,p] of Object.entries(d.papers || {})) {
+        if (validId(id) && !Object.hasOwn(base.papers,id) && validPaper(p)) state.papers[id] = p;
+      }
+      const seen = new Set();
+      state.rows = d.rows.filter(r => {
+        if (!r || typeof r.id !== 'string' || !validId(r.id) || typeof r.reason !== 'string' || typeof r.details !== 'string' || typeof r.low !== 'boolean' || ![r.score,r.attention,r.breadth,r.freshness].every(x => Number.isFinite(x) && x >= 0 && x <= 1)
+            || !Number.isFinite(r.age_days) || r.age_days < 0 || typeof r.field !== 'string') throw Error();
+        const id = canonical(r.id), p = base.papers[id] || state.papers[id];
+        if (!p || p.retracted !== false || seen.has(id) || id !== r.id) return false;
+        seen.add(id); return true;
+      });
+      if (doc !== base) return;
+      prefs.last = Date.parse(base.generated_at); persist();
+    } catch { state.failed = true; }
+    if (doc === base && active().view === 'discover') render();
+  }
+  function trackMatch(p,k) {
+    if (k === 'systems') return /\b(order books?|market microstructure|high.frequency trading|transaction costs?|market data|backtesting)\b/i.test([p.title,p.abstract,p.s2?.tldr].join(' '));
+    if (k === 'interp' || k === 'neuro') return matchFocus(p)[k];
+    return quantTopic(p) === (k === 'finance' ? 'Finance' : 'Methods');
+  }
+  function similarity(id) {
+    if (!vectors) {
+      vectors = new Map();
+      const df = new Map();
+      for (const [key,p] of Object.entries({...doc.papers,...(index?.base === doc ? index.papers : {})})) {
+        if (p.retracted) continue;
+        const terms = new Map();
+        for (const w of (p.title+' '+(p.abstract || '')).toLowerCase().match(/[\p{L}\d]{3,}/gu) || []) terms.set(w,(terms.get(w)||0)+1);
+        for (const w of terms.keys()) df.set(w,(df.get(w)||0)+1);
+        vectors.set(key,terms);
+      }
+      for (const v of vectors.values()) {
+        let length = 0;
+        for (const [w,n] of v) {
+          const x = n*Math.log(vectors.size/df.get(w));
+          v.set(w,x); length += x*x;
+        }
+        for (const [w,x] of v) v.set(w,x/(Math.sqrt(length)||1));
+      }
+    }
+    const a = vectors.get(id);
+    return other => {
+      const b = vectors.get(other);
+      if (!a || !b || id === other) return 0;
+      let sum = 0;
+      for (const [w,x] of a) sum += x*(b.get(w)||0);
+      return Math.min(1,sum);
+    };
+  }
+  function explore(id,p,row) {
+    const box = el('details','explore');
+    box.append(el('summary','',row ? 'Why this paper? · Explore' : 'Explore related work'));
+    box.addEventListener('toggle',async () => {
+      if (!box.open || box.children.length > 1 || !doc) return;
+      if (row) {
+        box.append(el('strong','',row.why || row.reason),el('p','',row.details));
+        box.append(el('p','', 'Score '+row.final.toFixed(3)+' · Attention '+row.attention.toFixed(2)+' · Breadth '+row.breadth.toFixed(2)+' · Freshness '+row.freshness.toFixed(2)));
+        const author = p.authors?.split(',')[0].trim();
+        box.append(action(prefs.useful.includes(id)?'Undo useful':'Mark useful',()=>switchPref('useful',id)));
+        if (author) box.append(action('Mute '+author,()=>switchPref('muted',author)));
+      }
+      if (p.abstract) {
+        const excerpt = el('p','','Abstract excerpt · ');
+        excerpt.append(...mathText(p.abstract)); box.append(excerpt);
+      }
+      if (Number.isSafeInteger(p.openalex_citations)) box.append(el('p','','OpenAlex · '+p.openalex_citations+' citations'));
+      if (p.submitted_at) box.append(el('p','',sourceName(p,id)+' · '+p.submitted_at.slice(0,10)+(p.version?' · v'+p.version:'')));
+      for (const [alias,target] of Object.entries(doc.aliases || {})) {
+        if (target === id && alias.startsWith('doi:')) box.append(makeLink('Linked version · '+alias,'https://doi.org/'+alias.slice(4)));
+      }
+      const sim = similarity(id);
+      const related = [...vectors.keys()].map(k=>[k,sim(k)]).filter(([,x])=>x>.08).sort((a,b)=>b[1]-a[1]).slice(0,3);
+      for (const [key] of related) {
+        const other = currentPaper(key);
+        if (other && safeHttps(other.page)) box.append(makeLink('Similar text · '+prose(other.title),other.page));
+      }
+      if (graph?.base !== doc) graph = {base:doc, data:sidecar('graph',doc).catch(()=>null)};
+      const edges = (await graph.data)?.edges?.[id];
+      if (Array.isArray(edges)) for (const e of edges.slice(0,30)) {
+        if (safeHttps(e?.url) && typeof e.title === 'string' && typeof e.label === 'string') box.append(makeLink(e.label+' · '+e.title,e.url));
+      }
+      if (!related.length && !edges?.length) box.append(el('p','','No related works available yet.'));
+    });
+    return box;
+  }
+  function discoveryPanel(s,notice) {
+    const box = $('#discovery');
+    if (!box || !doc) return [];
+    if (index?.base !== doc) discover(doc);
+    if (!index.rows) {
+      notice.append(el('span','',index.failed?'Discovery index unavailable. ':'Loading Discover… '));
+      if (index.failed) notice.append(action('Retry',()=>discover(doc)),makeLink('Browse New','#new'));
+      return [];
+    }
+    function choose(label,items,value,change) {
+      const select = el('select');
+      select.setAttribute('aria-label',label);
+      for (const [key,title] of Object.entries(items)) {
+        const opt = el('option','',title);
+        opt.value = key; opt.selected = key === value;
+        select.append(opt);
+      }
+      select.addEventListener('change',()=>change(select.value));
+      box.append(select);
+    }
+    choose('Discovery mode',{'Global':'Global','For you':'For you','Catch up':'Catch up'},mode,x=>{
+      mode=x; privateQuery=''; navigate({...s,page:1});
+    });
+    choose('Discovery period',{week:'7 days',day:'24 hours',month:'30 days'},s.period || 'week',period=>navigate({...s,period,page:1}));
+    choose('Topic track',{all:'All tracks',...tracks},s.track || 'all',track=>navigate({...s,track,page:1}));
+    const topic = s.track || s.subject;
+    if (topic) {
+      box.append(action(prefs.topics.includes(topic)?'Unfollow topic':'Follow topic',()=>switchPref('topics',topic)));
+      box.append(action(prefs.muted.includes(topic)?'Unmute topic':'Mute topic',()=>switchPref('muted',topic)));
+    }
+    if (s.q) box.append(action(prefs.searches.includes(s.q)?'Remove search':'Save search',()=>switchPref('searches',s.q)));
+    const panel = el('details');
+    panel.append(el('summary','','My preferences'));
+    panel.append(el('p','','Only in this browser. For you uses followed authors, topics, saved searches and papers marked useful or saved. Catch up compares with your previous visit.'));
+    for (const [k,label] of [['topics','Unfollow'],['muted','Unmute'],['searches','Remove search'],['useful','Undo useful']]) {
+      for (const v of prefs[k]) {
+        if (k==='searches') panel.append(action('Read “'+v+'”',()=>{privateQuery=v; mode='For you'; navigate({view:'discover',page:1});}));
+        panel.append(action(label+' · '+v,()=>switchPref(k,v)));
+      }
+    }
+    panel.append(action('Reset discovery preferences',()=>{
+      prefs=freshPrefs(); mode='Global'; lastVisit=0; privateQuery=''; persist(); render();
+    }));
+    box.append(panel);
+    if (privateQuery) box.append(action('Clear private search · '+privateQuery,()=>{privateQuery=''; render();}));
+    if (mode==='Catch up') box.append(el('span','',lastVisit?'Since '+utc(new Date(lastVisit).toISOString()):'First visit · past week'));
+    box.append(makeLink('RSS','./discover.xml'));
+    const chips = el('div','field-chips');
+    for (const [label,field] of FIELDS) {
+      const current = s.subject === 'field:'+field;
+      const chip = action(label,()=>navigate({...s,subject:current?'':'field:'+field,page:1}));
+      chip.setAttribute('aria-pressed',String(current));
+      chips.append(chip);
+    }
+    box.append(chips);
+    const like = mode === 'For you' ? [...new Set([...prefs.useful,...saved.map(x=>canonical(x.id))])].slice(0,12).map(similarity) : [];
+    const result = [];
+    for (const r of index.rows) {
+      const p = currentPaper(r.id), authors = (p.authors || '').split(',').map(a=>a.trim());
+      const matches = t => Object.hasOwn(tracks,t) ? trackMatch(p,t) : inSubject(p,t);
+      if (prefs.muted.some(t=>authors.includes(t)||matches(t)) || s.track && !matches(s.track) || privateQuery && !matchesQuery(p,r.id,privateQuery)) continue;
+      const stored = saved.find(x=>canonical(x.id)===r.id);
+
+      const changed = stored && ((Number.isFinite(stored.version) && p.version > stored.version) || (Number.isFinite(stored.s2_count) && p.s2?.citations > stored.s2_count)
+        || (Number.isFinite(stored.openalex_citations) && p.openalex_citations > stored.openalex_citations));
+      if (mode==='Catch up' && !changed && r.age_days >= (lastVisit ? (Date.parse(doc.generated_at)-lastVisit)/86400000 : 7)) continue;
+      if (!(mode==='Catch up' && changed) && r.age_days > ({month:30,day:1}[s.period]||7)) continue;
+      let relevance=0,why='';
+      if (mode==='For you') {
+        const topic = prefs.topics.find(matches), q = prefs.searches.find(q=>matchesQuery(p,r.id,q));
+        if (p.people?.ids?.some(a=>a && following.some(f=>f.aid===a))) { relevance=1; why='Followed author'; }
+        else if (q) { relevance=1; why='Saved search · '+q; }
+        else if (topic) { relevance=topic.startsWith('field:') ? .5 : topic==='methods' ? .8 : 1; why='Followed topic · '+topic; }
+        const sim=Math.max(0,...like.map(f=>f(r.id)));
+        if (sim>relevance) { relevance=sim; why='Similar text to your reading list'; }
+      }
+      if (mode==='Catch up' && changed) why='Updated since saving';
+      const final = mode==='For you' ? .55*r.score+.45*relevance : r.score;
+      result.push({id:r.id,kind:'discover',row:{...r,why,final,relevance,lead:p.people?.ids?.[0]}});
+    }
+    return result;
+  }
+
+  function diversify(items) {
+    const selected=[], used=new Set(), fields=new Map(), leads=new Map();
+    items.sort((a,b)=>b.row.final-a.row.final || String(b.row.date).localeCompare(String(a.row.date)) || a.id.localeCompare(b.id));
+    while (selected.length<20 && selected.length<items.length) {
+      const reserve = selected.length%5===4;
+      let pick;
+      for (let relax=0; !pick && relax<3; ++relax) {
+        const eligible = x=>!used.has(x.id) && (relax>0 || !(fields.get(x.row.field)>=6)) && (relax>1 || !x.row.lead || !(leads.get(x.row.lead)>=2));
+        if (reserve) pick=items.find(x=>eligible(x) && x.row.low && (mode!=='For you'||x.row.relevance>=.8));
+        if (!pick) pick=items.find(eligible);
+      }
+      const {field,lead}=pick.row;
+      selected.push(pick); used.add(pick.id);
+      fields.set(field,(fields.get(field)||0)+1); leads.set(lead,(leads.get(lead)||0)+1);
+    }
+    return selected.concat(items.filter(x=>!used.has(x.id)));
   }
 
   function paperRow(id, row, kind, rank, s, rankView = null) {
@@ -848,6 +1089,7 @@ footer p{max-width:70ch;margin:6px 0}
       appendMetaLinks(m, p, id, local, s);
       main.append(m);
     }
+    main.append(explore(id,p,kind === 'discover' ? row : null));
     let save = el('button', 'save', local ? 'Saved' : 'Save');
     save.type = 'button';
     save.setAttribute('aria-pressed', String(!!local));
@@ -875,6 +1117,9 @@ footer p{max-width:70ch;margin:6px 0}
         pdf: pdfUrl(p, id),
         venue: p.venue ?? null,
         submitted_at: p.submitted_at ?? null,
+        version: p.version ?? null,
+        s2_count: p.s2?.citations ?? null,
+        openalex_citations: p.openalex_citations ?? null,
         code: p.code ?? null,
         discussion: p.discussion === true,
         retracted: p.retracted === true,
@@ -1045,7 +1290,9 @@ footer p{max-width:70ch;margin:6px 0}
     if (searchClear) searchClear.classList.toggle('hidden', !(s.q || searchInput?.value?.trim?.()));
     activeViews(s);
     renderSubjects(s);
-    $('#intro').textContent = s.view === 'hot' ? `Ranked by attention gained in about ${doc?.hot_hours || 6}h on Hugging Face, Hacker News, Lobste.rs and Bluesky.`
+    $('#discovery')?.replaceChildren();
+    $('#intro').textContent = s.view === 'discover' ? 'Experimental picks across fields, balancing attention, freshness and overlooked papers.'
+      : s.view === 'hot' ? `Ranked by attention gained in about ${doc?.hot_hours || 6}h on Hugging Face, Hacker News, Lobste.rs and Bluesky.`
       : s.view === '24h' ? 'Ranked by attention gained in 24h on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'week' ? 'Ranked by attention gained over 7 days on Hugging Face, Hacker News, Lobste.rs and Bluesky.'
       : s.view === 'month' ? 'Ranked by Hugging Face vote gains over 30 days.'
@@ -1087,12 +1334,13 @@ footer p{max-width:70ch;margin:6px 0}
       notice.textContent = 'Loading papers…';
     } else if (updateWaiting) {
       let b = el('button', '', 'Show updated papers');
-      b.addEventListener('click', () => { doc = updateWaiting; lastGenerated = doc.generated_at; updateWaiting = null; hydrateSaved(); render(); });
+      b.addEventListener('click', () => { vectors=null; doc = updateWaiting; lastGenerated = doc.generated_at; updateWaiting = null; hydrateSaved(); render(); });
       notice.append(b);
     }
 
     let all = [], status = 'ok', view = null;
-    if (RANKED_VIEWS.includes(s.view)) {
+    if (s.view === 'discover') all = discoveryPanel(s,notice);
+    else if (RANKED_VIEWS.includes(s.view)) {
       view = doc?.views?.[s.view] || null;
       status = view?.status || 'unavailable';
       all = (view?.rows || []).map(row => ({ id: row.id, row, kind: 'rank' }));
@@ -1130,7 +1378,7 @@ footer p{max-width:70ch;margin:6px 0}
       all = saved.map(x => ({ id: x.id, row: null, kind: 'saved' }));
     }
 
-    const filtered = all.filter(x => {
+    let filtered = all.filter(x => {
       const p = currentPaper(x.id) || saved.find(q => canonical(q.id) === canonical(x.id));
       if (s.view === 'quant') {
         x.topic = quantTopic(p);
@@ -1143,9 +1391,14 @@ footer p{max-width:70ch;margin:6px 0}
       return inSubject(p, s.subject) && matchesQuery(p, canonical(x.id), s.q);
     });
 
+    if (s.view === 'discover' && index?.rows) {
+      if (filtered.length !== index.rows.length || mode!=='Global') filtered = diversify(filtered);
+      if (!filtered.length) notice.append(el('span','','No papers match these preferences.'));
+      heading.textContent = 'Discover · '+filtered.length.toLocaleString()+' papers';
+    }
     if (s.view === 'quant') filtered.sort((a, b) => (a.topic === 'Methods') - (b.topic === 'Methods'));
     const pages = Math.max(1, Math.ceil(filtered.length / 30));
-    if ((doc || s.view === 'saved') && s.page > pages) { navigate({ ...s, page: pages }, true); return; }
+    if ((doc || s.view === 'saved') && (s.view !== 'discover' || index?.rows) && s.page > pages) { navigate({ ...s, page: pages }, true); return; }
     const start = (s.page - 1) * 30, pageRows = filtered.slice(start, start + 30), list = $('#results');
     list.replaceChildren();
     pageRows.forEach((x, i) => { let row = paperRow(x.id, x.row, x.kind, start + i + 1, s, x.rankView); if (row) list.append(row); });
@@ -1207,6 +1460,7 @@ footer p{max-width:70ch;margin:6px 0}
     if (!filtered.length && doc && s.view === 'author') notice.append(el('span', '', s.q || s.subject ? 'No papers by this author match this filter. ' : 'No papers by this author in the current data. '));
     if (!filtered.length && doc && s.view === 'inst') notice.append(el('span', '', 'No papers from this institution in the current data. '));
     if (!filtered.length && s.view === 'following') notice.append(el('span', '', followCorrupt ? 'Followed authors could not be read from browser storage. ' : following.length ? 'No papers by followed authors in the current data. ' : 'Open an author and press Follow to see their papers here. '));
+    if (['interp','quant'].includes(s.view)) $('#intro').append(' · ',makeLink('RSS','./'+s.view+'.xml'));
     if (!filtered.length && ['interp', 'quant'].includes(s.view) && doc) {
       if (s.view === 'quant') notice.append(el('span', '', s.q || s.subject ? 'No Quant papers match these filters. ' : 'No Quant papers in the current feeds. '));
       else notice.append(el('span', '', s.q ? 'No ML interpretability or neurobiology papers match this search. ' : s.subject ? 'No ML interpretability or neurobiology papers for this filter. ' : 'No ML interpretability or neurobiology papers found across Hot, 24h, Week, or New. '));

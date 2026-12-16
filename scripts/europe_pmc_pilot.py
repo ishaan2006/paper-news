@@ -234,6 +234,7 @@ def _epmc_subjects(row):
 def fetch_epmc_feed(get, day_str, now, *, max_pages=5, max_items=150, lookback_days=2):
     """Fetch Europe PMC Research Square & Preprints.org preprints for day_str."""
     from scripts.paper_ids import abstract_snippet, doi_key, paper_fields
+    from scripts.sources import abstract_code
     try:
         if not isinstance(day_str, str) or date.fromisoformat(day_str).isoformat() != day_str:
             raise ValueError
@@ -336,7 +337,7 @@ def fetch_epmc_feed(get, day_str, now, *, max_pages=5, max_items=150, lookback_d
                     "version": None,
                     "submitted_at": submitted_at,
                     "checked_at": stamp,
-                    "code": None,
+                    "code": abstract_code(row.get("abstractText")),
                     "source": "europepmc",
                     "page": page_url,
                     "pdf": pdf_url,

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 
 from scripts.paper_ids import abstract_snippet
+from scripts.sources import abstract_code
 
 _ARXIV = "http://arxiv.org/schemas/atom"
 _DC = "http://purl.org/dc/elements/1.1/"
@@ -102,7 +103,8 @@ def _legacy(raw):
         value = value[len("oai:arXiv.org:"):]
     elif value.startswith("arXiv:"):
         value = value[len("arXiv:"):]
-    return bool(re.fullmatch(r"[0-9]{4}/[0-9]{4,5}(?:v[1-9][0-9]*)?", value))
+    value = re.sub(r"^https?://arxiv\.org/abs/", "", value)
+    return bool(re.fullmatch(r"(?:[a-z-]+(?:\.[A-Z]{2})?/[0-9]{7}|[0-9]{4}/[0-9]{4,5})(?:v[1-9][0-9]*)?", value))
 
 
 def _subjects(values):
@@ -113,9 +115,10 @@ def _paper(title, authors, subjects, version, submitted_at, now, abstract=None):
     paper = {"title": _text(title), "authors": _text(authors), "subjects": subjects,
              "version": version, "submitted_at": submitted_at,
              "checked_at": now.astimezone(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "code": None}
-    if abstract is not None:
-        paper["abstract"] = abstract
+             "code": abstract_code(abstract)}
+    snippet = abstract_snippet(abstract)
+    if snippet:
+        paper["abstract"] = snippet
     return paper
 
 
@@ -168,7 +171,7 @@ def parse_rss(body, source, now):
         if kind in {"new", "cross"}:
             items[key] = "new" if items.get(key) == "new" or kind == "new" else "cross"
         creator = item.findtext(f"{{{_DC}}}creator") or ""
-        abstract = abstract_snippet(_node_text(item.find("description")))
+        abstract = _node_text(item.find("description"))
         paper = _paper(title, creator, subjects, version, None, now, abstract=abstract)
         prior = papers.get(key)
         if prior is None or (version or 0) > (prior["version"] or 0):
@@ -206,7 +209,7 @@ def parse_atom(body, requested_ids, now):
             continue
         published_node = entry.findtext(f"{{{_ATOM}}}published")
         submitted = _iso(published_node) if published_node else None
-        abstract = abstract_snippet(_node_text(entry.find(f"{{{_ATOM}}}summary")))
+        abstract = _node_text(entry.find(f"{{{_ATOM}}}summary"))
         papers[key] = _paper(title, ", ".join(names), _subjects(valid_categories), version, submitted, now, abstract=abstract)
     return papers
 

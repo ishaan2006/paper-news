@@ -112,6 +112,9 @@ def _paper(record, paper_id, generated, internal=False):
             "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
     if internal: keys += ("checked_at",)
     expected = set(keys)
+    if isinstance(record, dict) and "openalex_citations" in record:
+        expected.add("openalex_citations")
+        _count(record["openalex_citations"], f"papers[{paper_id}].openalex_citations")
     if isinstance(record, dict) and "tex_macros" in record:
         expected.add("tex_macros")
         macros = record["tex_macros"]
@@ -315,7 +318,32 @@ _STORY_KEY = {"hn": re.compile(r"[1-9][0-9]{0,11}\Z", re.ASCII),
 
 
 def _history(history, generated):
-    _keys(history, tuple(_STORY_KEY), "history")
+    expected = set(_STORY_KEY)
+    if isinstance(history, dict) and "retracted" in history:
+        expected.add("retracted")
+        ids = history["retracted"]
+        if not isinstance(ids, list):
+            _fail("history.retracted must be an array")
+        for key in ids:
+            _id(key, "retracted paper ID")
+        if sorted(set(ids)) != ids:
+            _fail("history.retracted must be sorted and unique")
+    if isinstance(history, dict) and "daily" in history:
+        expected.add("daily")
+        if not isinstance(history["daily"], dict):
+            _fail("history.daily must be an object")
+        for day, sources in history["daily"].items():
+            if _day(day, "history.daily key") > generated.date():
+                _fail("future daily observation")
+            if not isinstance(sources, dict) or not set(sources) <= set(_STORY_KEY):
+                _fail("invalid daily sources")
+            for gains in sources.values():
+                if not isinstance(gains, dict):
+                    _fail("daily gains must be an object")
+                for key, gain in gains.items():
+                    _id(key, "daily gains key")
+                    _count(gain, "daily gain")
+    _keys(history, expected, "history")
     for source, pattern in _STORY_KEY.items():
         _readings(history[source], source, pattern, generated)
 
