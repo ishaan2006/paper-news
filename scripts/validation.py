@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta, timezone
 
+from scripts import tex
 from scripts.arxiv import ARCHIVES, SUBJECT as _SUBJECT
 
 _ID = re.compile(r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}\Z", re.ASCII)
@@ -111,6 +112,13 @@ def _paper(record, paper_id, generated, internal=False):
             "openreview", "s2", "source", "page", "pdf", "fields", "venue", "retracted")
     if internal: keys += ("checked_at",)
     expected = set(keys)
+    if isinstance(record, dict) and "tex_macros" in record:
+        expected.add("tex_macros")
+        macros = record["tex_macros"]
+        if (record.get("source") != "arxiv" or not record.get("version") or not isinstance(macros, dict)
+                or any(not isinstance(k, str) or not tex.NAME.fullmatch(k)
+                       or not isinstance(v, str) or not tex.VALUE.fullmatch(v) for k, v in macros.items())):
+            _fail(f"papers[{paper_id}].tex_macros is invalid")
     if isinstance(record, dict) and "abstract" in record:
         expected.add("abstract")
     if isinstance(record, dict) and "people" in record:

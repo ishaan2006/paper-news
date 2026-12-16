@@ -229,6 +229,7 @@ Measured 29 Nov – 13 Dec 2026: **99.7%** tick availability, **99.85%** metadat
 |---|---|---|
 | [HF Daily Papers Stats](https://huggingface.co/datasets/hysts-bot-data/daily-papers-stats) | Counter history commits (`T`, `P`, Hot, 24h, Week, Month, 3 Months, 6 Months, Year) | ≤ 350 Hub calls |
 | `rss.arxiv.org/rss/{archive}` | New announcements across all 20 archives | 20 feeds (serialized ≥ 3s apart) |
+| `arxiv.org/src/` | Resolve likely custom TeX commands in titles, abstracts and summaries. Only simple, unambiguous, argument-free definitions are used. Results are cached per paper version. | ≤ 5 archives per refresh within the arXiv budget, 8 MiB each |
 | `export.arxiv.org/api/query` | Missing metadata for arXiv movers | ≤ 25 Atom batches (≤ 60 total arXiv calls) |
 | [bioRxiv / medRxiv API](https://api.biorxiv.org/) | First postings (`New`) & preprint DOI metadata | ≤ 20 calls per server |
 | [OSF Preprints API](https://api.osf.io/v2/preprints/) | First postings (`New`) from PsyArXiv, SocArXiv and EdArXiv | 3 provider queries (≤ 25 each) |

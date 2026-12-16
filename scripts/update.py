@@ -15,7 +15,7 @@ import time
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
-from scripts import arxiv, europe_pmc_pilot, feed, paper_ids, preprints, ranking, sources
+from scripts import arxiv, europe_pmc_pilot, feed, paper_ids, preprints, ranking, sources, tex
 from scripts.validation import validate, validate_pair, validate_public, validate_state
 
 LOG = logging.getLogger(__name__)
@@ -636,6 +636,8 @@ def _source_class(url):
     """Classify a request without retaining its query or full URL."""
     parts = urlsplit(url)
     path = parts.path
+    if parts.hostname == "arxiv.org" and path.startswith("/src/"):
+        return "arxiv_source"
     if parts.hostname == "rss.arxiv.org":
         return "rss_" + path.rsplit("/", 1)[-1]
     if parts.hostname == "export.arxiv.org":
@@ -787,7 +789,7 @@ def build(*, now, previous, get, hot_hours=6, allow_quiet_start=False, post=None
         for provider, key in (("huggingface", "hub"), ("arxiv", "arxiv")):
             attempts = max(0, budget_after.get(key, 0) - budget_before.get(key, 0))
             logical = sum(count for category, count in stats["source_calls"].items()
-                          if (provider == "arxiv") == category.startswith(("rss_", "atom")))
+                          if (provider == "arxiv") == category.startswith(("rss_", "atom", "arxiv_source")))
             retries = max(0, attempts - logical)
             if attempts or logical:
                 stats["source_retries"][provider] = retries
@@ -1126,6 +1128,8 @@ def _build(*, now, previous, get, hot_hours, stats, allow_quiet_start=False, pos
     ranked_order = [row["id"] for name in ranked_names if name in views for row in views[name]["rows"] if row["id"] in papers]
     _openreview(papers, list(dict.fromkeys(ranked_order)), old, now, get, aliases)
     _semantic_scholar(papers, list(dict.fromkeys(ranked_order)), old, now, post, alias_evidence, aliases)
+
+    tex.enrich(papers, old["papers"] if old else {}, get)
 
     doc_views = {"hot": views["hot"], "24h": views["24h"]}
     if "week" in views:

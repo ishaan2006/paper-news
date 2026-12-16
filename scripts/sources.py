@@ -128,11 +128,12 @@ def get(url: str):
     if "/commits/" in url: limit = LIMITS["commits"]
     if "/daily_papers?" in url: limit = LIMITS["daily"]
     if "/daily-papers/resolve/" in url: limit = LIMITS["code"]
-    if is_arxiv and "api/query" in url: limit = LIMITS["xml"]
+    is_source = url.startswith("https://arxiv.org/src/")
+    if is_source: limit = 8 << 20
     if is_arxiv and _budget["arxiv"] >= 60: raise OSError("arXiv request budget exhausted")
     if hub and _budget["hub"] >= 350 and _mode == "live": raise OSError("Hub request budget exhausted")
     # OpenReview search and single-DOI rxiv detail lookups are optional; fail fast on timeouts/bursts.
-    last = 0 if (host == "api2.openreview.net" or (host == "api.biorxiv.org" and url.endswith("/na"))) else 2
+    last = 0 if (is_source or host == "api2.openreview.net" or (host == "api.biorxiv.org" and url.endswith("/na"))) else 2
     for attempt in range(last + 1):
         if time.monotonic() - _budget["started"] >= 1200 and _mode == "live":
             raise OSError("request time budget exhausted")
